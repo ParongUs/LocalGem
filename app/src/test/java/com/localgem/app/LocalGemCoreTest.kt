@@ -1,0 +1,173 @@
+package com.localgem.app
+
+import android.os.PowerManager
+import com.localgem.app.data.AiProfileEntity
+import com.localgem.app.models.ModelCatalog
+import com.localgem.app.models.RouteCategory
+import com.localgem.app.router.AutoRouter
+import com.localgem.app.safety.DeviceGuard
+import com.localgem.app.safety.DeviceTelemetry
+import com.localgem.app.safety.LoadSafetyVerdict
+import com.localgem.app.safety.ThermalState
+import com.localgem.app.ui.components.splitThinkTags
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LocalGemCoreTest {
+
+    private val mi13ProPolicy = DeviceGuard.SafetyPolicy(
+        systemReserveMb = 2800L,
+        maxThreads = 4,
+        thermalCapC = 43.5f,
+        kvQuantQ8 = true
+    )
+
+    @Test
+    fun deviceGuard_allowsCompact8B_whenMi13ProHasHealthyRam() {
+        // 12 GB device with HyperOS using ~4.5 GB -> ~7.5 GB MemAvailable
+        val check = DeviceGuard.checkModelLoadSafety(
+            availableRamMb = 7600L,
+            modelFileBytes = 4_447_677_600L, // Dolphin 3.0 8B IQ4_XS (4.45 GB)
+            requestedCtx = 4096,
+            policy = mi13ProPolicy
+        )
+        assertEquals(LoadSafetyVerdict.SAFE, check.verdict)
+        assertEquals(4096, check.recommendedCtx)
+    }
+
+    @Test
+    fun deviceGuard_reducesContext_whenRamIsTight() {
+        // HyperOS + background apps leave ~6.7 GB free -> 3.9 GB budget after 2.8 GB SystemUI reserve
+        val check = DeviceGuard.checkModelLoadSafety(
+            availableRamMb = 6700L,
+            modelFileBytes = 4_447_677_600L,
+            requestedCtx = 4096,
+            policy = mi13ProPolicy
+        )
+        assertEquals(LoadSafetyVerdict.TIGHT_REDUCE_CTX, check.verdict)
+        assertEquals(2048, check.recommendedCtx)
+    }
+
+    @Test
+    fun deviceGuard_blocksLargeModel_toProtectSystemUI() {
+        // Heavy gaming/apps open -> only 4.5 GB available -> after 2.8 GB SystemUI reserve only 1.7 GB left
+        val check = DeviceGuard.checkModelLoadSafety(
+            availableRamMb = 4500L,
+            modelFileBytes = 4_920_749_472L,
+            requestedCtx = 4096,
+            policy = mi13ProPolicy
+        )
+        assertEquals(LoadSafetyVerdict.BLOCKED_OOM_RISK, check.verdict)
+    }
+
+    @Test
+    fun deviceGuard_thermalWatchdogScalesThreadsAndCooldown() {
+        val cool = DeviceGuard.evaluateThermal(34.0f, PowerManager.THERMAL_STATUS_NONE, 5, 43.5f)
+        assertEquals(ThermalState.COOL, cool.first)
+        assertEquals(5, cool.second)
+        assertEquals(0, cool.third)
+
+        val hot = DeviceGuard.evaluateThermal(41.5f, PowerManager.THERMAL_STATUS_NONE, 5, 43.5f)
+        assertEquals(ThermalState.HOT, hot.first)
+        assertEquals(3, hot.second)
+        assertTrue(hot.third >= 20)
+
+        val critical = DeviceGuard.evaluateThermal(44.0f, PowerManager.THERMAL_STATUS_NONE, 5, 43.5f)
+        assertEquals(ThermalState.CRITICAL, critical.first)
+    }
+
+    @Test
+    fun autoRouter_routesTurkishPromptsToMatchingNicknamedProfiles() {
+        val coder = fakeProfile("1", "Kodçu", 7.6f, 4_683_074_400L, "CODE")
+        val thinker = fakeProfile("2", "Düşünür", 7.6f, 4_683_074_112L, "REASONING")
+        val creative = fakeProfile("3", "İlham", 4.0f, 2_489_894_304L, "CREATIVE")
+        val fast = fakeProfile("4", "Şimşek", 4.0f, 2_497_280_544L, "FAST,GENERAL")
+        val all = listOf(coder, thinker, creative, fast)
+
+        val coolTelemetry = DeviceTelemetry(
+            totalRamMb = 12000L, availableRamMb = 7800L, usedByAndroidMb = 4200L,
+            lowMemoryFlag = false, batteryTempC = 35.0f, socTempC = 42.0f,
+            androidThermalStatus = 0, thermalState = ThermalState.COOL,
+            recommendedThreads = 4, recommendedCooldownMs = 0
+        )
+
+        val codeDecision = AutoRouter.route("Kotlin ile RecyclerView kodu yaz, bug düzelt", all, coolTelemetry, 2800L)
+        assertNotNull(codeDecision)
+        assertEquals("Kodçu", codeDecision!!.selectedProfile.nickname)
+        assertEquals(RouteCategory.CODE, codeDecision.detectedCategory)
+        assertFalse(codeDecision.wasThermalOrRamDowngraded)
+
+        val mathDecision = AutoRouter.route("Bu integral denklemini adım adım hesapla ve kanıtla: 25 * 4 + 12", all, coolTelemetry, 2800L)
+        assertEquals("Düşünür", mathDecision!!.selectedProfile.nickname)
+
+        val storyDecision = AutoRouter.route("Siberpunk bir şehirde geçen sürükleyici bir hikaye ve diyalog yaz", all, coolTelemetry, 2800L)
+        assertEquals("İlham", storyDecision!!.selectedProfile.nickname)
+
+        val fastDecision = AutoRouter.route("Selam naber?", all, coolTelemetry, 2800L)
+        assertEquals("Şimşek", fastDecision!!.selectedProfile.nickname)
+    }
+
+    @Test
+    fun autoRouter_downgradesToLightModelWhenPhoneIsHot() {
+        val coder8B = fakeProfile("1", "Kodçu", 7.6f, 4_683_074_400L, "CODE")
+        val light4B = fakeProfile("2", "Şimşek", 4.0f, 2_497_280_544L, "FAST,GENERAL")
+        val hotTelemetry = DeviceTelemetry(
+            totalRamMb = 12000L, availableRamMb = 7600L, usedByAndroidMb = 4400L,
+            lowMemoryFlag = false, batteryTempC = 42.0f, socTempC = 58.0f,
+            androidThermalStatus = 0, thermalState = ThermalState.HOT,
+            recommendedThreads = 3, recommendedCooldownMs = 25
+        )
+
+        val decision = AutoRouter.route("Python ile hızlı bir script kodu yaz", listOf(coder8B, light4B), hotTelemetry, 2800L)
+        assertNotNull(decision)
+        assertEquals("Şimşek", decision!!.selectedProfile.nickname)
+        assertTrue(decision.wasThermalOrRamDowngraded)
+    }
+
+    @Test
+    fun curatedCatalog_allModelsAreVerifiedGgufAndFit12GbMi13Pro() {
+        assertTrue(ModelCatalog.curatedModels.size >= 7)
+        ModelCatalog.curatedModels.forEach { m ->
+            assertTrue("Must be HuggingFace HTTPS: ${m.downloadUrl}", m.downloadUrl.startsWith("https://huggingface.co/"))
+            assertTrue("Must be .gguf: ${m.downloadUrl}", m.downloadUrl.contains(".gguf"))
+            assertTrue("Must fit safely in 12GB Mi 13 Pro (<5.2 GB): ${m.displayName}", m.fileSizeBytes < 5_200_000_000L)
+            assertTrue(m.defaultNickname.isNotBlank())
+            assertTrue(m.categories.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun splitThinkTags_parsesStreamingAndCompletedReasoning() {
+        val (t1, a1) = splitThinkTags("<think>adım 1 analiz")
+        assertEquals("adım 1 analiz", t1)
+        assertEquals("", a1)
+
+        val (t2, a2) = splitThinkTags("<think>mantık yürütme</think>\nİşte net cevap!")
+        assertEquals("mantık yürütme", t2)
+        assertEquals("İşte net cevap!", a2)
+    }
+
+    private fun fakeProfile(
+        id: String,
+        nickname: String,
+        paramsB: Float,
+        sizeBytes: Long,
+        cats: String
+    ) = AiProfileEntity(
+        id = id,
+        catalogId = null,
+        baseModelName = "TestModel",
+        nickname = nickname,
+        emoji = "🤖",
+        accentColorHex = 0xFF4285F4,
+        localFilePath = "/tmp/$id.gguf",
+        fileSizeBytes = sizeBytes,
+        paramBillions = paramsB,
+        quantLabel = "Q4_K_M",
+        systemPrompt = "Test",
+        categoriesCsv = cats
+    )
+}

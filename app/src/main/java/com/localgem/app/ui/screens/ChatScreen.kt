@@ -1,0 +1,1041 @@
+package com.localgem.app.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.localgem.app.data.AiProfileEntity
+import com.localgem.app.data.ChatMessageEntity
+import com.localgem.app.data.ChatSessionEntity
+import com.localgem.app.safety.DeviceTelemetry
+import com.localgem.app.safety.ThermalState
+import com.localgem.app.ui.AppScreen
+import com.localgem.app.ui.ChatUiState
+import com.localgem.app.ui.components.GeminiSparkle
+import com.localgem.app.ui.components.MarkdownMessageText
+import com.localgem.app.ui.components.ThinkingAccordion
+import com.localgem.app.ui.components.splitThinkTags
+import com.localgem.app.ui.theme.GeminiColors
+import kotlinx.coroutines.launch
+import java.io.File
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    uiState: ChatUiState,
+    messages: List<ChatMessageEntity>,
+    sessions: List<ChatSessionEntity>,
+    installedProfiles: List<AiProfileEntity>,
+    loadedModelPath: String?,
+    onSendMessage: (String) -> Unit,
+    onStopGeneration: () -> Unit,
+    onNewChat: () -> Unit,
+    onSelectSession: (String) -> Unit,
+    onDeleteSession: (String) -> Unit,
+    onSelectPinnedProfile: (String?) -> Unit,
+    onNavigate: (AppScreen) -> Unit,
+    onDismissBanner: () -> Unit
+) {
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    var showModelSheet by remember { mutableStateOf(false) }
+    var inputText by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    val validProfiles = remember(installedProfiles) {
+        installedProfiles.filter { File(it.localFilePath).exists() }
+    }
+    val pinnedProfile = remember(uiState.pinnedProfileId, validProfiles) {
+        validProfiles.find { it.id == uiState.pinnedProfileId }
+    }
+
+    LaunchedEffect(messages.size, uiState.streamingRawText.length) {
+        val target = messages.size + if (uiState.isGenerating || uiState.isLoadingModel) 1 else 0
+        if (target > 0) {
+            listState.animateScrollToItem(target - 1)
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            GeminiDrawerContent(
+                sessions = sessions,
+                activeSessionId = uiState.activeSessionId,
+                installedCount = validProfiles.size,
+                telemetry = uiState.telemetry,
+                onNewChat = {
+                    onNewChat()
+                    scope.launch { drawerState.close() }
+                },
+                onSelectSession = {
+                    onSelectSession(it)
+                    scope.launch { drawerState.close() }
+                },
+                onDeleteSession = onDeleteSession,
+                onOpenModels = {
+                    onNavigate(AppScreen.MODEL_HUB)
+                    scope.launch { drawerState.close() }
+                },
+                onOpenSafety = {
+                    onNavigate(AppScreen.SAFETY)
+                    scope.launch { drawerState.close() }
+                }
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            // --- Gemini Top Bar ---
+            GeminiTopBar(
+                pinnedProfile = pinnedProfile,
+                telemetry = uiState.telemetry,
+                onOpenDrawer = { scope.launch { drawerState.open() } },
+                onOpenModelPicker = { showModelSheet = true },
+                onOpenSafety = { onNavigate(AppScreen.SAFETY) }
+            )
+
+            // --- Optional Safety / Info Banner ---
+            AnimatedVisibility(visible = uiState.bannerMessageTr != null) {
+                uiState.bannerMessageTr?.let { msg ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                            .clickable { onDismissBanner() }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Tamam",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            // --- Main Chat Area or Gemini Welcome ---
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (messages.isEmpty() && !uiState.isGenerating && !uiState.isLoadingModel) {
+                    GeminiEmptyWelcome(
+                        installedProfiles = validProfiles,
+                        pinnedProfile = pinnedProfile,
+                        onSuggestionClick = { suggestion ->
+                            onSendMessage(suggestion)
+                        },
+                        onOpenModelHub = { onNavigate(AppScreen.MODEL_HUB) }
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        items(messages, key = { it.id }) { msg ->
+                            if (msg.role == "user") {
+                                UserMessageBubble(msg.content)
+                            } else {
+                                AssistantMessageView(
+                                    nickname = msg.modelNickname ?: "LocalGem",
+                                    emoji = msg.modelEmoji ?: "✨",
+                                    routingBadge = msg.routingBadge,
+                                    thinkingText = msg.thinkingContent,
+                                    content = msg.content,
+                                    tokensPerSec = msg.tokensPerSec,
+                                    isStreaming = false
+                                )
+                            }
+                        }
+
+                        if (uiState.isLoadingModel || uiState.isGenerating) {
+                            item(key = "streaming_active") {
+                                val profile = uiState.activeGeneratingProfile
+                                if (uiState.isLoadingModel) {
+                                    LoadingModelCard(
+                                        statusText = uiState.statusTextTr ?: "Model hazırlanıyor...",
+                                        routingBadge = uiState.activeRoutingBadge
+                                    )
+                                } else {
+                                    val (thinking, visible) = splitThinkTags(uiState.streamingRawText)
+                                    AssistantMessageView(
+                                        nickname = profile?.nickname ?: "LocalGem",
+                                        emoji = profile?.emoji ?: "✨",
+                                        routingBadge = uiState.activeRoutingBadge,
+                                        thinkingText = thinking.ifBlank { null },
+                                        content = visible,
+                                        tokensPerSec = null,
+                                        isStreaming = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Gemini Floating Pill Composer ---
+            GeminiComposerBar(
+                text = inputText,
+                onTextChange = { inputText = it },
+                isGenerating = uiState.isGenerating || uiState.isLoadingModel,
+                isAutoRouter = pinnedProfile == null,
+                activeLabel = pinnedProfile?.let { "${it.emoji} ${it.nickname}" } ?: "Otomatik",
+                onToggleModelSheet = { showModelSheet = true },
+                onSend = {
+                    val toSend = inputText.trim()
+                    if (toSend.isNotEmpty()) {
+                        inputText = ""
+                        onSendMessage(toSend)
+                    }
+                },
+                onStop = onStopGeneration
+            )
+        }
+    }
+
+    // --- Gemini Model / Lakap Switcher Bottom Sheet ---
+    if (showModelSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showModelSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            ModelSwitcherBottomSheet(
+                profiles = validProfiles,
+                pinnedProfileId = uiState.pinnedProfileId,
+                loadedModelPath = loadedModelPath,
+                onSelectProfile = { id ->
+                    onSelectPinnedProfile(id)
+                    showModelSheet = false
+                },
+                onOpenModelHub = {
+                    showModelSheet = false
+                    onNavigate(AppScreen.MODEL_HUB)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeminiTopBar(
+    pinnedProfile: AiProfileEntity?,
+    telemetry: DeviceTelemetry?,
+    onOpenDrawer: () -> Unit,
+    onOpenModelPicker: () -> Unit,
+    onOpenSafety: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onOpenDrawer) {
+            Icon(
+                imageVector = Icons.Rounded.Menu,
+                contentDescription = "Menü",
+                tint = MaterialTheme.colorScheme.onBackground
+            )
+        }
+
+        // Centered Gemini Model / Lakap Selector Pill
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                    .clickable { onOpenModelPicker() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (pinnedProfile == null) {
+                    GeminiSparkle(size = 16.dp)
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = "Otomatik AI",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                } else {
+                    Text(text = pinnedProfile.emoji, fontSize = 15.sp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = pinnedProfile.nickname,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Model seç",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // Live Mi 13 Pro RAM + Thermal Micro-Chip
+        val chipColor = when (telemetry?.thermalState) {
+            ThermalState.CRITICAL -> GeminiColors.DangerRed
+            ThermalState.HOT -> GeminiColors.WarnAmber
+            else -> GeminiColors.SafeGreen
+        }
+        val availGb = telemetry?.let { String.format("%.1fG", it.availableRamMb / 1024f) } ?: "--"
+        val tempStr = telemetry?.let { "${it.batteryTempC.toInt()}°" } ?: "--"
+
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, chipColor.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                .clickable { onOpenSafety() }
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(chipColor)
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = "$availGb · $tempStr",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeminiEmptyWelcome(
+    installedProfiles: List<AiProfileEntity>,
+    pinnedProfile: AiProfileEntity?,
+    onSuggestionClick: (String) -> Unit,
+    onOpenModelHub: () -> Unit
+) {
+    val suggestions = listOf(
+        Pair("💻 Kod Yaz", "Python ile çok iş parçacıklı hızlı bir dosya tarayıcı yaz"),
+        Pair("🧠 Derin Analiz", "Android'de LMKD bellek yönetimini adım adım anlat"),
+        Pair("✨ Yaratıcı", "Siberpunk İstanbul'da geçen kısa bir gerilim hikayesi yaz"),
+        Pair("⚡ Hızlı Özet", "Kuantum bilgisayarlar ile klasik bilgisayarların farkını 3 maddede özetle")
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        GeminiSparkle(size = 40.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "Merhaba",
+            style = TextStyle(
+                fontSize = 36.sp,
+                fontWeight = FontWeight.SemiBold,
+                brush = GeminiColors.SparkleGradient
+            )
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = if (installedProfiles.isEmpty()) {
+                "Başlamak için sansürsüz bir yerel model indir"
+            } else if (pinnedProfile != null) {
+                "${pinnedProfile.emoji} ${pinnedProfile.nickname} ile sohbete hazırsın"
+            } else {
+                "Sorunu yaz — Otomatik Yönlendirici en uygun AI'yi seçsin"
+            },
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(26.dp))
+
+        if (installedProfiles.isEmpty()) {
+            Surface(
+                onClick = onOpenModelHub,
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Sansürsüz Model İndir (Mi 13 Pro)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "2.2 GB - 4.9 GB hazır Hugging Face linkleri",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(suggestions) { (title, prompt) ->
+                    Column(
+                        modifier = Modifier
+                            .width(180.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                            .clickable { onSuggestionClick(prompt) }
+                            .padding(14.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = prompt,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserMessageBubble(text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 310.dp)
+                .clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantMessageView(
+    nickname: String,
+    emoji: String,
+    routingBadge: String?,
+    thinkingText: String?,
+    content: String,
+    tokensPerSec: Float?,
+    isStreaming: Boolean
+) {
+    val clipboard = LocalClipboardManager.current
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Header: Gemini Sparkle + AI Nickname (Lakap) + Auto-Router Reason Chip
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GeminiSparkle(size = 20.dp, animated = isStreaming)
+            Text(
+                text = "$emoji $nickname",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (!routingBadge.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = routingBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (!thinkingText.isNullOrBlank()) {
+            ThinkingAccordion(
+                thinkingText = thinkingText,
+                isStreaming = isStreaming && content.isBlank()
+            )
+        }
+
+        if (content.isNotBlank()) {
+            MarkdownMessageText(markdown = content)
+        } else if (isStreaming && thinkingText.isNullOrBlank()) {
+            Text(
+                text = "Yanıt oluşturuluyor...",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (!isStreaming && content.isNotBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                IconButton(
+                    onClick = { clipboard.setText(AnnotatedString(content)) },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "Yanıtı kopyala",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                if (tokensPerSec != null && tokensPerSec > 0.1f) {
+                    Text(
+                        text = String.format("%.1f tok/sn · Yerel", tokensPerSec),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadingModelCard(statusText: String, routingBadge: String?) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GeminiSparkle(size = 24.dp, animated = true)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            if (!routingBadge.isNullOrBlank()) {
+                Text(
+                    text = routingBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeminiComposerBar(
+    text: String,
+    onTextChange: (String) -> Unit,
+    isGenerating: Boolean,
+    isAutoRouter: Boolean,
+    activeLabel: String,
+    onToggleModelSheet: () -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(28.dp))
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            BasicTextField(
+                value = text,
+                onValueChange = onTextChange,
+                textStyle = TextStyle(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                maxLines = 5,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                decorationBox = { inner ->
+                    if (text.isEmpty()) {
+                        Text(
+                            text = "LocalGem'e sor...",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    inner()
+                }
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Auto / Nicknamed AI quick pill
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { onToggleModelSheet() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isAutoRouter) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = GeminiColors.SparkleBlue,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        text = activeLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                if (isGenerating) {
+                    IconButton(
+                        onClick = onStop,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(GeminiColors.DangerRed)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Stop,
+                            contentDescription = "Durdur",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else {
+                    val enabled = text.isNotBlank()
+                    IconButton(
+                        onClick = onSend,
+                        enabled = enabled,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (enabled) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = "Gönder",
+                            tint = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelSwitcherBottomSheet(
+    profiles: List<AiProfileEntity>,
+    pinnedProfileId: String?,
+    loadedModelPath: String?,
+    onSelectProfile: (String?) -> Unit,
+    onOpenModelHub: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Yapay Zeka Seçimi",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        // Auto-Router Option
+        val isAutoSelected = pinnedProfileId == null
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    if (isAutoSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                )
+                .clickable { onSelectProfile(null) }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GeminiSparkle(size = 24.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Otomatik Yönlendirme (Önerilen)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Soruya göre (Kod, Mantık, Yaratıcı, Hızlı) + sıcaklığa göre en doğru AI'yi seçer",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (isAutoSelected) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+
+        if (profiles.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            profiles.forEach { profile ->
+                val selected = pinnedProfileId == profile.id
+                val isLoaded = loadedModelPath == profile.localFilePath
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            else Color.Transparent
+                        )
+                        .clickable { onSelectProfile(profile.id) }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = profile.emoji, fontSize = 22.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = profile.nickname,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (isLoaded) {
+                                Spacer(Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(GeminiColors.SafeGreen)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${profile.baseModelName} · ${String.format("%.2f GB", profile.fileSizeBytes / 1e9)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (selected) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Surface(
+            onClick = onOpenModelHub,
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Model Merkezi · İndir & Lakap Yönet",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun GeminiDrawerContent(
+    sessions: List<ChatSessionEntity>,
+    activeSessionId: String?,
+    installedCount: Int,
+    telemetry: DeviceTelemetry?,
+    onNewChat: () -> Unit,
+    onSelectSession: (String) -> Unit,
+    onDeleteSession: (String) -> Unit,
+    onOpenModels: () -> Unit,
+    onOpenSafety: () -> Unit
+) {
+    ModalDrawerSheet(
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.width(305.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                GeminiSparkle(size = 24.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "LocalGem",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            NavigationDrawerItem(
+                label = { Text("Yeni sohbet", fontWeight = FontWeight.Medium) },
+                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                selected = false,
+                onClick = onNewChat,
+                colors = NavigationDrawerItemDefaults.colors(
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            NavigationDrawerItem(
+                label = { Text("Modeller & Lakaplar ($installedCount)") },
+                icon = { Icon(Icons.Rounded.Hub, contentDescription = null) },
+                selected = false,
+                onClick = onOpenModels
+            )
+
+            NavigationDrawerItem(
+                label = {
+                    val sub = telemetry?.let {
+                        "${String.format("%.1f GB boş", it.availableRamMb / 1024f)} · ${it.batteryTempC.toInt()}°C"
+                    } ?: "RAM & Isı Koruması"
+                    Column {
+                        Text("Mi 13 Pro Koruma Paneli")
+                        Text(
+                            text = sub,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                icon = { Icon(Icons.Rounded.Shield, contentDescription = null) },
+                selected = false,
+                onClick = onOpenSafety
+            )
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                text = "Son Sohbetler",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(sessions, key = { it.id }) { session ->
+                    val selected = session.id == activeSessionId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                else Color.Transparent
+                            )
+                            .clickable { onSelectSession(session.id) }
+                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = session.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onDeleteSession(session.id) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Sohbeti sil",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

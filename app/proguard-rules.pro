@@ -1,0 +1,3 @@
+-keep class com.localgem.app.engine.LocalLlmNative { *; }
+-keep class com.localgem.app.engine.ILocalLlmService** { *; }
+-keep class com.localgem.app.engine.ILlmStreamCallback** { *; }

@@ -1,0 +1,91 @@
+package com.localgem.app.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.localgem.app.safety.DeviceGuard
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "localgem_settings")
+
+data class AppSettings(
+    val systemReserveMb: Long = 2800L, // 2.8 GB strictly reserved for Xiaomi 13 Pro HyperOS/SystemUI
+    val maxThreads: Int = 4,           // SD 8 Gen 2 optimal cool thread count
+    val thermalCapC: Float = 43.5f,
+    val kvQuantQ8: Boolean = true,
+    val autoUnloadMinutes: Int = 3,
+    val useTempRootGuards: Boolean = true,
+    val autoRouterEnabled: Boolean = true,
+    val darkTheme: Boolean = true
+) {
+    fun toSafetyPolicy(): DeviceGuard.SafetyPolicy = DeviceGuard.SafetyPolicy(
+        systemReserveMb = systemReserveMb,
+        maxThreads = maxThreads,
+        thermalCapC = thermalCapC,
+        kvQuantQ8 = kvQuantQ8
+    )
+}
+
+class SettingsStore(private val context: Context) {
+
+    private object Keys {
+        val SYSTEM_RESERVE_MB = longPreferencesKey("system_reserve_mb")
+        val MAX_THREADS = intPreferencesKey("max_threads")
+        val THERMAL_CAP_C = floatPreferencesKey("thermal_cap_c")
+        val KV_QUANT_Q8 = booleanPreferencesKey("kv_quant_q8")
+        val AUTO_UNLOAD_MIN = intPreferencesKey("auto_unload_min")
+        val USE_TEMP_ROOT_GUARDS = booleanPreferencesKey("use_temp_root_guards")
+        val AUTO_ROUTER_ENABLED = booleanPreferencesKey("auto_router_enabled")
+        val DARK_THEME = booleanPreferencesKey("dark_theme")
+    }
+
+    val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { p ->
+        AppSettings(
+            systemReserveMb = p[Keys.SYSTEM_RESERVE_MB] ?: 2800L,
+            maxThreads = p[Keys.MAX_THREADS] ?: 4,
+            thermalCapC = p[Keys.THERMAL_CAP_C] ?: 43.5f,
+            kvQuantQ8 = p[Keys.KV_QUANT_Q8] ?: true,
+            autoUnloadMinutes = p[Keys.AUTO_UNLOAD_MIN] ?: 3,
+            useTempRootGuards = p[Keys.USE_TEMP_ROOT_GUARDS] ?: true,
+            autoRouterEnabled = p[Keys.AUTO_ROUTER_ENABLED] ?: true,
+            darkTheme = p[Keys.DARK_THEME] ?: true
+        )
+    }
+
+    suspend fun updateSystemReserveMb(mb: Long) {
+        context.dataStore.edit { it[Keys.SYSTEM_RESERVE_MB] = mb.coerceIn(2048L, 4608L) }
+    }
+
+    suspend fun updateMaxThreads(threads: Int) {
+        context.dataStore.edit { it[Keys.MAX_THREADS] = threads.coerceIn(2, 6) }
+    }
+
+    suspend fun updateThermalCapC(tempC: Float) {
+        context.dataStore.edit { it[Keys.THERMAL_CAP_C] = tempC.coerceIn(39.0f, 46.0f) }
+    }
+
+    suspend fun updateKvQuantQ8(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.KV_QUANT_Q8] = enabled }
+    }
+
+    suspend fun updateAutoUnloadMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.AUTO_UNLOAD_MIN] = minutes.coerceIn(1, 30) }
+    }
+
+    suspend fun updateTempRootGuards(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.USE_TEMP_ROOT_GUARDS] = enabled }
+    }
+
+    suspend fun updateAutoRouterEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_ROUTER_ENABLED] = enabled }
+    }
+
+    suspend fun updateDarkTheme(dark: Boolean) {
+        context.dataStore.edit { it[Keys.DARK_THEME] = dark }
+    }
+}

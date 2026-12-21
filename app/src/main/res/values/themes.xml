@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.LocalGem" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#FF131314</item>
+        <item name="android:navigationBarColor">#FF131314</item>
+        <item name="android:windowBackground">#FF131314</item>
+    </style>
+</resources>
