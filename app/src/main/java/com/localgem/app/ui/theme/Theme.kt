@@ -1,25 +1,27 @@
 package com.localgem.app.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Authentic Google Gemini Dark & Light Palette
+// Authentic Google Gemini Dark & Light Palette with guaranteed high contrast
 object GeminiColors {
     val DarkBackground      = Color(0xFF131314)
     val DarkSurface         = Color(0xFF1E1F20)
     val DarkSurfaceElevated = Color(0xFF282A2C)
-    val DarkOutline         = Color(0xFF333537)
-    val DarkTextPrimary     = Color(0xFFE3E3E3)
-    val DarkTextSecondary   = Color(0xFF9AA0A6)
+    val DarkOutline         = Color(0xFF3C4043)
+    val DarkTextPrimary     = Color(0xFFE8EAED)
+    val DarkTextSecondary   = Color(0xFFAAB0B7)
 
     val LightBackground     = Color(0xFFFFFFFF)
     val LightSurface        = Color(0xFFF0F4F9)
-    val LightSurfaceHigh    = Color(0xFFE9EEF6)
-    val LightOutline        = Color(0xFFDDE3EA)
+    val LightSurfaceHigh    = Color(0xFFE3E9F2)
+    val LightOutline        = Color(0xFFD0D7E2)
     val LightTextPrimary    = Color(0xFF1F1F1F)
     val LightTextSecondary  = Color(0xFF5E6368)
 
@@ -44,15 +46,25 @@ private val DarkScheme = darkColorScheme(
     onPrimaryContainer = Color(0xFFD2E3FC),
     secondary = GeminiColors.SparklePurple,
     onSecondary = Color.White,
+    secondaryContainer = Color(0xFF2E2640),
+    onSecondaryContainer = Color(0xFFE8DEF8),
     tertiary = GeminiColors.SparklePink,
+    onTertiary = Color.White,
     background = GeminiColors.DarkBackground,
     onBackground = GeminiColors.DarkTextPrimary,
     surface = GeminiColors.DarkSurface,
     onSurface = GeminiColors.DarkTextPrimary,
     surfaceVariant = GeminiColors.DarkSurfaceElevated,
     onSurfaceVariant = GeminiColors.DarkTextSecondary,
+    surfaceContainerLowest = Color(0xFF0E0F10),
+    surfaceContainerLow = Color(0xFF18191A),
+    surfaceContainer = GeminiColors.DarkSurface,
+    surfaceContainerHigh = GeminiColors.DarkSurfaceElevated,
+    surfaceContainerHighest = Color(0xFF303235),
     outline = GeminiColors.DarkOutline,
-    error = GeminiColors.DangerRed
+    outlineVariant = Color(0xFF2A2C2E),
+    error = GeminiColors.DangerRed,
+    onError = Color.White
 )
 
 private val LightScheme = lightColorScheme(
@@ -62,15 +74,24 @@ private val LightScheme = lightColorScheme(
     onPrimaryContainer = Color(0xFF041E49),
     secondary = Color(0xFF7B4EC2),
     onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEDE4FF),
+    onSecondaryContainer = Color(0xFF2B1356),
     tertiary = Color(0xFFC5221F),
+    onTertiary = Color.White,
     background = GeminiColors.LightBackground,
     onBackground = GeminiColors.LightTextPrimary,
     surface = GeminiColors.LightSurface,
     onSurface = GeminiColors.LightTextPrimary,
     surfaceVariant = GeminiColors.LightSurfaceHigh,
     onSurfaceVariant = GeminiColors.LightTextSecondary,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF6F8FC),
+    surfaceContainer = GeminiColors.LightSurface,
+    surfaceContainerHigh = GeminiColors.LightSurfaceHigh,
+    surfaceContainerHighest = Color(0xFFD9E1EE),
     outline = GeminiColors.LightOutline,
-    error = GeminiColors.DangerRed
+    error = GeminiColors.DangerRed,
+    onError = Color.White
 )
 
 @Composable
@@ -78,8 +99,12 @@ fun LocalGemTheme(
     darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkScheme else LightScheme,
-        content = content
-    )
+    val scheme = if (darkTheme) DarkScheme else LightScheme
+    MaterialTheme(colorScheme = scheme) {
+        // Explicitly provide LocalContentColor so plain Text/Icon inside Box/Column
+        // NEVER falls back to Color.Black on dark backgrounds.
+        CompositionLocalProvider(LocalContentColor provides scheme.onBackground) {
+            content()
+        }
+    }
 }

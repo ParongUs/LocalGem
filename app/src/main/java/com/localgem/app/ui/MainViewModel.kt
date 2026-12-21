@@ -472,46 +472,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Model Hub, Downloads, Nicknames (Lakaplar) & Custom Imports ---
 
     fun startCatalogDownload(model: CatalogModel) {
-        viewModelScope.launch {
-            val result = downloader.downloadFile(
-                id = model.id,
-                title = "${model.defaultEmoji} ${model.defaultNickname} (${model.displayName})",
-                url = model.downloadUrl,
-                fileName = model.fileName,
-                expectedSizeBytes = model.fileSizeBytes
-            )
-            result.onSuccess { file ->
-                val existing = profileDao.getAll().firstOrNull { it.catalogId == model.id }
-                if (existing == null) {
-                    profileDao.upsert(
-                        AiProfileEntity(
-                            id = UUID.randomUUID().toString(),
-                            catalogId = model.id,
-                            baseModelName = model.displayName,
-                            nickname = model.defaultNickname,
-                            emoji = model.defaultEmoji,
-                            accentColorHex = model.accentColorHex,
-                            localFilePath = file.absolutePath,
-                            fileSizeBytes = file.length(),
-                            paramBillions = model.paramBillions,
-                            quantLabel = model.quantLabel,
-                            systemPrompt = model.defaultSystemPrompt,
-                            categoriesCsv = model.categories.joinToString(",") { it.name },
-                            temperature = model.defaultTemperature,
-                            contextSize = model.defaultContextSize,
-                            isReasoningModel = model.isReasoningModel
-                        )
-                    )
-                }
-                _uiState.update {
-                    it.copy(bannerMessageTr = "${model.defaultEmoji} ${model.defaultNickname} indirildi ve sohbete hazır!")
-                }
-            }
+        com.localgem.app.models.ModelDownloadService.startCatalogDownload(app, model.id)
+        _uiState.update {
+            it.copy(bannerMessageTr = "${model.defaultEmoji} ${model.defaultNickname} arkaplanda indiriliyor — bildirim çubuğundan takip edebilirsiniz.")
         }
     }
 
     fun pauseDownload(id: String) {
-        downloader.pauseOrCancel(id)
+        com.localgem.app.models.ModelDownloadService.pauseDownload(app, id)
     }
 
     fun startCustomUrlDownload(
@@ -525,39 +493,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(bannerMessageTr = "Geçerli bir https:// .gguf indirme linki girin.") }
             return
         }
-        val id = "custom_${UUID.randomUUID().toString().take(8)}"
-        val fileName = cleanUrl.substringAfterLast('/').substringBefore('?').ifBlank { "$id.gguf" }
         val cleanNick = nickname.trim().ifBlank { "Özel AI" }
         val cleanEmoji = emoji.trim().ifBlank { "🤖" }
-
-        viewModelScope.launch {
-            val res = downloader.downloadFile(
-                id = id,
-                title = "$cleanEmoji $cleanNick",
-                url = cleanUrl,
-                fileName = fileName,
-                expectedSizeBytes = 0L
-            )
-            res.onSuccess { file ->
-                val approxBillions = (file.length() / 600_000_000.0f).coerceIn(1.0f, 14.0f)
-                profileDao.upsert(
-                    AiProfileEntity(
-                        id = UUID.randomUUID().toString(),
-                        catalogId = null,
-                        baseModelName = file.nameWithoutExtension,
-                        nickname = cleanNick,
-                        emoji = cleanEmoji,
-                        accentColorHex = 0xFF4285F4,
-                        localFilePath = file.absolutePath,
-                        fileSizeBytes = file.length(),
-                        paramBillions = approxBillions,
-                        quantLabel = "GGUF",
-                        systemPrompt = "Sen sansürsüz, doğrudan ve yardımsever bir yerel yapay zekasın.",
-                        categoriesCsv = categories.ifEmpty { setOf(RouteCategory.GENERAL) }.joinToString(",") { it.name }
-                    )
-                )
-                _uiState.update { it.copy(bannerMessageTr = "$cleanEmoji $cleanNick eklendi!") }
-            }
+        val catsCsv = categories.ifEmpty { setOf(RouteCategory.GENERAL) }.joinToString(",") { it.name }
+        com.localgem.app.models.ModelDownloadService.startCustomDownload(
+            context = app,
+            url = cleanUrl,
+            nickname = cleanNick,
+            emoji = cleanEmoji,
+            categoriesCsv = catsCsv
+        )
+        _uiState.update {
+            it.copy(bannerMessageTr = "$cleanEmoji $cleanNick arkaplanda indiriliyor — uygulamadan çıksanız da devam eder.")
         }
     }
 

@@ -1,5 +1,6 @@
 package com.localgem.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -126,8 +127,13 @@ fun ChatScreen(
         }
     }
 
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = drawerState.isOpen,
         drawerContent = {
             GeminiDrawerContent(
                 sessions = sessions,
@@ -286,7 +292,8 @@ fun ChatScreen(
         ModalBottomSheet(
             onDismissRequest = { showModelSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             ModelSwitcherBottomSheet(
                 profiles = validProfiles,
@@ -924,6 +931,7 @@ private fun GeminiDrawerContent(
 ) {
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.surface,
+        drawerContentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.width(305.dp)
     ) {
         Column(

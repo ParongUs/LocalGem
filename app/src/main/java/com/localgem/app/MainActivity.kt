@@ -1,12 +1,25 @@
 package com.localgem.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
 import com.localgem.app.ui.AppScreen
 import com.localgem.app.ui.MainViewModel
 import com.localgem.app.ui.screens.ChatScreen
@@ -18,9 +31,21 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* optional notification permission for background download tray */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
@@ -31,56 +56,81 @@ class MainActivity : ComponentActivity() {
             val downloads by viewModel.downloads.collectAsState()
             val engineState by viewModel.engineState.collectAsState()
 
+            LaunchedEffect(settings.darkTheme) {
+                if (settings.darkTheme) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                        navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+                    )
+                } else {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                        navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    )
+                }
+            }
+
+            // Full compatibility with Android / HyperOS edge-swipe Back gesture
+            BackHandler(enabled = uiState.currentScreen != AppScreen.CHAT) {
+                viewModel.navigateTo(AppScreen.CHAT)
+            }
+
             LocalGemTheme(darkTheme = settings.darkTheme) {
-                when (uiState.currentScreen) {
-                    AppScreen.CHAT -> ChatScreen(
-                        uiState = uiState,
-                        messages = messages,
-                        sessions = sessions,
-                        installedProfiles = profiles,
-                        loadedModelPath = engineState.loadedModelPath,
-                        onSendMessage = viewModel::sendMessage,
-                        onStopGeneration = viewModel::stopGeneration,
-                        onNewChat = viewModel::startNewChat,
-                        onSelectSession = viewModel::selectSession,
-                        onDeleteSession = viewModel::deleteSession,
-                        onSelectPinnedProfile = viewModel::selectPinnedProfile,
-                        onNavigate = viewModel::navigateTo,
-                        onDismissBanner = viewModel::dismissBanner
-                    )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground
+                ) {
+                    when (uiState.currentScreen) {
+                        AppScreen.CHAT -> ChatScreen(
+                            uiState = uiState,
+                            messages = messages,
+                            sessions = sessions,
+                            installedProfiles = profiles,
+                            loadedModelPath = engineState.loadedModelPath,
+                            onSendMessage = viewModel::sendMessage,
+                            onStopGeneration = viewModel::stopGeneration,
+                            onNewChat = viewModel::startNewChat,
+                            onSelectSession = viewModel::selectSession,
+                            onDeleteSession = viewModel::deleteSession,
+                            onSelectPinnedProfile = viewModel::selectPinnedProfile,
+                            onNavigate = viewModel::navigateTo,
+                            onDismissBanner = viewModel::dismissBanner
+                        )
 
-                    AppScreen.MODEL_HUB -> ModelHubScreen(
-                        installedProfiles = profiles,
-                        downloads = downloads,
-                        loadedModelPath = engineState.loadedModelPath,
-                        onBack = { viewModel.navigateTo(AppScreen.CHAT) },
-                        onStartCatalogDownload = viewModel::startCatalogDownload,
-                        onPauseDownload = viewModel::pauseDownload,
-                        onStartCustomUrlDownload = viewModel::startCustomUrlDownload,
-                        onImportLocalGguf = viewModel::importLocalGguf,
-                        onUpdateProfile = viewModel::updateProfile,
-                        onCloneProfile = viewModel::cloneProfileWithNickname,
-                        onDeleteProfile = viewModel::deleteProfile,
-                        onUnloadModel = viewModel::unloadModelNow
-                    )
+                        AppScreen.MODEL_HUB -> ModelHubScreen(
+                            installedProfiles = profiles,
+                            downloads = downloads,
+                            loadedModelPath = engineState.loadedModelPath,
+                            onBack = { viewModel.navigateTo(AppScreen.CHAT) },
+                            onStartCatalogDownload = viewModel::startCatalogDownload,
+                            onPauseDownload = viewModel::pauseDownload,
+                            onStartCustomUrlDownload = viewModel::startCustomUrlDownload,
+                            onImportLocalGguf = viewModel::importLocalGguf,
+                            onUpdateProfile = viewModel::updateProfile,
+                            onCloneProfile = viewModel::cloneProfileWithNickname,
+                            onDeleteProfile = viewModel::deleteProfile,
+                            onUnloadModel = viewModel::unloadModelNow
+                        )
 
-                    AppScreen.SAFETY -> SafetyScreen(
-                        telemetry = uiState.telemetry,
-                        settings = settings,
-                        tempRootStatus = uiState.tempRootStatus,
-                        engineState = engineState,
-                        onBack = { viewModel.navigateTo(AppScreen.CHAT) },
-                        onReserveChange = viewModel::setSystemReserveMb,
-                        onThreadsChange = viewModel::setMaxThreads,
-                        onThermalCapChange = viewModel::setThermalCapC,
-                        onKvQuantChange = viewModel::setKvQuantQ8,
-                        onAutoUnloadChange = viewModel::setAutoUnloadMinutes,
-                        onTempRootGuardsChange = viewModel::setTempRootGuards,
-                        onDarkThemeChange = viewModel::setDarkTheme,
-                        onDropCacheClick = viewModel::triggerManualCacheDrop,
-                        onRecheckRoot = viewModel::recheckTempRoot,
-                        onUnloadModelNow = viewModel::unloadModelNow
-                    )
+                        AppScreen.SAFETY -> SafetyScreen(
+                            telemetry = uiState.telemetry,
+                            settings = settings,
+                            tempRootStatus = uiState.tempRootStatus,
+                            engineState = engineState,
+                            onBack = { viewModel.navigateTo(AppScreen.CHAT) },
+                            onReserveChange = viewModel::setSystemReserveMb,
+                            onThreadsChange = viewModel::setMaxThreads,
+                            onThermalCapChange = viewModel::setThermalCapC,
+                            onKvQuantChange = viewModel::setKvQuantQ8,
+                            onAutoUnloadChange = viewModel::setAutoUnloadMinutes,
+                            onTempRootGuardsChange = viewModel::setTempRootGuards,
+                            onDarkThemeChange = viewModel::setDarkTheme,
+                            onDropCacheClick = viewModel::triggerManualCacheDrop,
+                            onRecheckRoot = viewModel::recheckTempRoot,
+                            onUnloadModelNow = viewModel::unloadModelNow
+                        )
+                    }
                 }
             }
         }

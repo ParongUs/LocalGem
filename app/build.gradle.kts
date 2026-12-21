@@ -14,8 +14,8 @@ android {
         applicationId = "com.localgem.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-mi13pro"
+        versionCode = 2
+        versionName = "1.0.1-mi13pro"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
