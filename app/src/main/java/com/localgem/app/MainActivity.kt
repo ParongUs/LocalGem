@@ -34,6 +34,7 @@ import com.localgem.app.ui.screens.ChatScreen
 import com.localgem.app.ui.screens.DreamStudioScreen
 import com.localgem.app.ui.screens.ModelHubScreen
 import com.localgem.app.ui.screens.SafetyScreen
+import com.localgem.app.ui.screens.SwarmScreen
 import com.localgem.app.ui.theme.LocalGemTheme
 
 class MainActivity : ComponentActivity() {
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val uiState by viewModel.uiState.collectAsState()
             val dreamState by viewModel.dreamState.collectAsState()
+            val swarmState by viewModel.swarmState.collectAsState()
             val settings by viewModel.settings.collectAsState()
             val messages by viewModel.activeMessages.collectAsState()
             val sessions by viewModel.sessions.collectAsState()
@@ -133,6 +135,28 @@ class MainActivity : ComponentActivity() {
                                 onDeleteProfile = { prof -> viewModel.deleteProfile(prof, true) },
                                 onNavigate = viewModel::navigateTo,
                                 onDismissBanner = viewModel::dismissBanner
+                            )
+
+                            AppScreen.SWARM -> SwarmScreen(
+                                swarmState = swarmState,
+                                installedProfiles = profiles,
+                                apiProviders = apiProviders,
+                                bannerMessageTr = uiState.bannerMessageTr,
+                                onDismissBanner = viewModel::dismissBanner,
+                                onBack = { viewModel.navigateTo(AppScreen.CHAT) },
+                                onOpenFreeApis = { viewModel.navigateTo(AppScreen.MODEL_HUB, 1) },
+                                onSelectPreset = viewModel::selectSwarmPreset,
+                                onSelectMode = viewModel::selectSwarmMode,
+                                onToggleWebResearch = viewModel::toggleSwarmWebResearch,
+                                onAutoRebuildTeam = viewModel::autoRebuildSwarmTeam,
+                                onUpdateMember = viewModel::updateSwarmMember,
+                                onSetCoordinator = viewModel::setSwarmCoordinator,
+                                onAddMember = viewModel::addSwarmMember,
+                                onRemoveMember = viewModel::removeSwarmMember,
+                                onRunSwarm = viewModel::runSwarmTask,
+                                onStopSwarm = viewModel::stopSwarm,
+                                onClearBoard = viewModel::clearSwarmBoard,
+                                onExportToChat = viewModel::exportSwarmToChat
                             )
 
                             AppScreen.MODEL_HUB -> ModelHubScreen(

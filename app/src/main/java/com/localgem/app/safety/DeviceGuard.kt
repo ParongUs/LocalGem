@@ -44,20 +44,44 @@ data class ModelMemoryCheck(
 )
 
 /**
- * Hardware safety watchdog specifically tuned for Xiaomi 13 Pro (12 GB LPDDR5X RAM,
- * Snapdragon 8 Gen 2, HyperOS/MIUI).
+ * Universal Android Hardware Safety Watchdog (4 GB, 6 GB, 8 GB, 12 GB, 16 GB+ RAM).
  *
- * Guarantees SystemUI and HyperOS Launcher keep a strict memory reserve and prevents
- * thermal runaway during extended local LLM inference.
+ * Dynamically adapts memory reserves and thread counts to the current device so
+ * SystemUI and the OS launcher always stay responsive while preventing thermal runaway.
  */
 object DeviceGuard {
 
     data class SafetyPolicy(
-        val systemReserveMb: Long = 2800L, // Reserved exclusively for Android/HyperOS SystemUI
-        val maxThreads: Int = 4,           // SD 8 Gen 2 sweet spot (1x X3 + performance cluster)
+        val systemReserveMb: Long = 2048L, // Reserved exclusively for Android SystemUI & OS
+        val maxThreads: Int = 4,           // Balanced CPU thread target
         val thermalCapC: Float = 43.5f,
         val kvQuantQ8: Boolean = true
     )
+
+    fun deviceDisplayName(): String {
+        val mfg = Build.MANUFACTURER?.trim().orEmpty()
+        val model = Build.MODEL?.trim().orEmpty()
+        if (model.isBlank()) return "Android"
+        return if (mfg.isNotBlank() && !model.startsWith(mfg, ignoreCase = true)) {
+            "${mfg.replaceFirstChar { it.uppercaseChar() }} $model"
+        } else {
+            model
+        }
+    }
+
+    /**
+     * Computes a safe SystemUI RAM reserve scaled to the device's physical RAM
+     * (works across 4 GB, 6 GB, 8 GB, 12 GB, and 16 GB+ Android devices).
+     */
+    fun recommendedReserveMbForTotalRam(totalRamMb: Long): Long = when {
+        totalRamMb <= 4_600L -> 1024L
+        totalRamMb <= 6_700L -> 1536L
+        totalRamMb <= 9_200L -> 2048L
+        else -> 2560L
+    }
+
+    fun recommendedThreadsForDevice(cpuCores: Int = Runtime.getRuntime().availableProcessors()): Int =
+        (cpuCores / 2).coerceIn(2, 6)
 
     fun readTelemetry(context: Context, policy: SafetyPolicy, socTempOverrideC: Float? = null): DeviceTelemetry {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -66,7 +90,7 @@ object DeviceGuard {
 
         val procMem = parseProcMemInfo()
         val totalMb = procMem.first ?: (memInfo.totalMem / (1024L * 1024L))
-        // MemAvailable from /proc/meminfo is far more accurate than availMem on MIUI/HyperOS
+        // MemAvailable from /proc/meminfo is far more accurate than availMem across Android OEMs
         val availableMb = procMem.second ?: (memInfo.availMem / (1024L * 1024L))
         val usedMb = (totalMb - availableMb).coerceAtLeast(0L)
 
@@ -101,7 +125,6 @@ object DeviceGuard {
 
     /**
      * Pure function for evaluating model load safety against real-time RAM.
-     * Easily unit-tested against Xiaomi 13 Pro 12 GB RAM scenarios.
      */
     fun checkModelLoadSafety(
         availableRamMb: Long,
@@ -110,7 +133,7 @@ object DeviceGuard {
         policy: SafetyPolicy
     ): ModelMemoryCheck {
         val fileMb = modelFileBytes / (1024L * 1024L)
-        // KV cache estimate for 7B-8B GQA models: ~160 MB at 4096 ctx with Q8_0, ~320 MB with F16
+        // KV cache estimate for GQA models: ~180 MB at 4096 ctx with Q8_0, ~360 MB with F16
         val kvPer4kMb = if (policy.kvQuantQ8) 180L else 360L
         val kvMb = ((kvPer4kMb * requestedCtx) / 4096L).coerceAtLeast(64L)
         val computeOverheadMb = 320L
@@ -119,10 +142,10 @@ object DeviceGuard {
         val estimatedPeakMb = (fileMb * 0.92f).toLong() + kvMb + computeOverheadMb
         val reducedCtx = requestedCtx.coerceAtMost(2048)
         val reducedKvMb = ((kvPer4kMb * reducedCtx) / 4096L).coerceAtLeast(64L)
-        // Tight threshold still leaves full systemReserveMb untouched for HyperOS SystemUI
+        // Tight threshold still leaves full systemReserveMb untouched for Android SystemUI
         val estimatedTightMb = (fileMb * 0.78f).toLong() + reducedKvMb + 240L
 
-        val safeReserve = policy.systemReserveMb.coerceAtLeast(2048L)
+        val safeReserve = policy.systemReserveMb.coerceAtLeast(1024L)
         val availableForModel = (availableRamMb - safeReserve).coerceAtLeast(0L)
 
         return when {
@@ -131,7 +154,7 @@ object DeviceGuard {
                 estimatedModelRamMb = estimatedPeakMb,
                 availableForModelMb = availableForModel,
                 recommendedCtx = requestedCtx,
-                reasonTr = "Güvenli: Sistem Arayüzü için ${safeReserve / 1024.0f} GB ayrıldı."
+                reasonTr = "Güvenli: Sistem Arayüzü için ${String.format("%.1f", safeReserve / 1024.0f)} GB ayrıldı."
             )
             availableForModel >= estimatedTightMb -> ModelMemoryCheck(
                 verdict = LoadSafetyVerdict.TIGHT_REDUCE_CTX,
@@ -145,13 +168,13 @@ object DeviceGuard {
                 estimatedModelRamMb = estimatedPeakMb,
                 availableForModelMb = availableForModel,
                 recommendedCtx = reducedCtx,
-                reasonTr = "Sistem Arayüzü koruması: Bu model ~${estimatedPeakMb} MB gerektiriyor, güvenli bütçe ${availableForModel} MB. Daha hafif (3B/4B) bir model seçin veya arka plan uygulamalarını kapatın."
+                reasonTr = "Sistem Arayüzü koruması: Bu model ~${estimatedPeakMb} MB gerektiriyor, güvenli bütçe ${availableForModel} MB. Daha hafif bir model seçin veya arka plan uygulamalarını kapatın."
             )
         }
     }
 
     /**
-     * Pure thermal throttling calculator so Mi 13 Pro stays cool and never throttles violently.
+     * Pure thermal throttling calculator so any Android device stays cool and stable.
      */
     fun evaluateThermal(
         batteryTempC: Float,
@@ -159,7 +182,7 @@ object DeviceGuard {
         maxThreads: Int,
         thermalCapC: Float
     ): Triple<ThermalState, Int, Int> {
-        val clampedMax = maxThreads.coerceIn(2, 6)
+        val clampedMax = maxThreads.coerceIn(2, 8)
         return when {
             batteryTempC >= thermalCapC ||
                 androidThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> {

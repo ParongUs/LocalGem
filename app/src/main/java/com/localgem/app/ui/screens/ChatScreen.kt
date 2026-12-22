@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
@@ -206,6 +207,10 @@ fun ChatScreen(
                     scope.launch { drawerState.close() }
                 },
                 onDeleteSession = onDeleteSession,
+                onOpenSwarm = {
+                    onNavigate(AppScreen.SWARM, null)
+                    scope.launch { drawerState.close() }
+                },
                 onOpenModels = {
                     onNavigate(AppScreen.MODEL_HUB, 0)
                     scope.launch { drawerState.close() }
@@ -380,6 +385,7 @@ fun ChatScreen(
                 webAccessMode = webAccessMode,
                 onCycleWebMode = onCycleWebMode,
                 onOpenDream = { onNavigate(AppScreen.DREAM_STUDIO, null) },
+                onOpenSwarm = { onNavigate(AppScreen.SWARM, null) },
                 onToggleModelSheet = { showModelSheet = true },
                 onSend = {
                     val toSend = inputText.trim()
@@ -881,6 +887,7 @@ private fun GeminiComposerBar(
     webAccessMode: WebAccessMode,
     onCycleWebMode: () -> Unit,
     onOpenDream: () -> Unit,
+    onOpenSwarm: () -> Unit,
     onToggleModelSheet: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit
@@ -1012,6 +1019,24 @@ private fun GeminiComposerBar(
                         imageVector = Icons.Rounded.Palette,
                         contentDescription = s.dreamStudioNav,
                         tint = GeminiColors.SparklePurple,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+
+                // AI Swarm 🐝 quick button
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(GeminiColors.SparkleBlue.copy(alpha = 0.16f))
+                        .border(1.dp, GeminiColors.SparkleBlue.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .clickable { onOpenSwarm() }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = if (s.isEnglish) "AI Swarm" else "AI Swarm Takımı",
+                        tint = GeminiColors.SparkleBlue,
                         modifier = Modifier.size(15.dp)
                     )
                 }
@@ -1447,6 +1472,7 @@ private fun GeminiDrawerContent(
     onNewChat: () -> Unit,
     onSelectSession: (String) -> Unit,
     onDeleteSession: (String) -> Unit,
+    onOpenSwarm: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenApis: () -> Unit,
     onOpenDream: () -> Unit,
@@ -1498,6 +1524,18 @@ private fun GeminiDrawerContent(
                     )
 
                     Spacer(Modifier.height(6.dp))
+
+                    NavigationDrawerItem(
+                        label = {
+                            Text(
+                                text = if (s.isEnglish) "🐝 AI Swarm (Multi-AI Team)" else "🐝 AI Swarm (Takım Modu)",
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        icon = { Icon(Icons.Rounded.Groups, contentDescription = null, tint = GeminiColors.SparkleBlue) },
+                        selected = false,
+                        onClick = onOpenSwarm
+                    )
 
                     NavigationDrawerItem(
                         label = { Text(s.dreamStudioNav) },

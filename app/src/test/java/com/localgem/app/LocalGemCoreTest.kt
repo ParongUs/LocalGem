@@ -412,6 +412,142 @@ class LocalGemCoreTest {
         assertEquals(RouteCategory.UNCENSORED, uncensoredResult.category)
     }
 
+    @Test
+    fun retiredGitHubModels_detectedAndReplacedWithActiveFreePresets() {
+        assertTrue(com.localgem.app.cloud.CloudApiClient.isRetiredGitHubModelsUrl("https://models.inference.ai.azure.com"))
+        assertTrue(com.localgem.app.cloud.CloudApiClient.isRetiredGitHubModelsUrl("https://models.github.ai/inference"))
+        assertFalse(com.localgem.app.cloud.CloudApiClient.isRetiredGitHubModelsUrl("https://router.huggingface.co/v1"))
+
+        val err410 = com.localgem.app.cloud.CloudApiClient.formatHttpError(410, """{"message":"Retired"}""")
+        assertTrue(err410.contains("410"))
+
+        val hf = com.localgem.app.cloud.ApiProviderPresets.byId("huggingface")
+        assertEquals("https://router.huggingface.co/v1", hf.baseUrl)
+        assertTrue(hf.recommendedModels.isNotEmpty())
+
+        val samba = com.localgem.app.cloud.ApiProviderPresets.byId("sambanova")
+        assertEquals("https://api.sambanova.ai/v1", samba.baseUrl)
+        assertTrue(samba.recommendedModels.isNotEmpty())
+    }
+
+    @Test
+    fun swarmTeamBuilder_andOrchestrator_collaborateAcrossModesAndProtectLocalRam() = kotlinx.coroutines.runBlocking {
+        val cloudCoder = AiProfileEntity(
+            id = "sc1", catalogId = null, baseModelName = "HF · Qwen Coder", nickname = "Kodçu",
+            emoji = "💻", accentColorHex = 0xFF4285F4, localFilePath = "", fileSizeBytes = 0L,
+            paramBillions = 32f, quantLabel = "API", systemPrompt = "Coder", categoriesCsv = "CODE",
+            sourceType = AiProfileEntity.SOURCE_CLOUD_API, apiProviderId = "hf", remoteModelId = "qwen-coder"
+        )
+        val cloudReasoner = AiProfileEntity(
+            id = "sc2", catalogId = null, baseModelName = "HF · DeepSeek R1", nickname = "Düşünür",
+            emoji = "🧠", accentColorHex = 0xFF4285F4, localFilePath = "", fileSizeBytes = 0L,
+            paramBillions = 70f, quantLabel = "API", systemPrompt = "Reasoner", categoriesCsv = "REASONING,RESEARCH",
+            sourceType = AiProfileEntity.SOURCE_CLOUD_API, apiProviderId = "hf", remoteModelId = "deepseek-r1"
+        )
+        val localModelA = fakeProfile("sl1", "Yerel A", 4.0f, 2_500_000_000L, "GENERAL,FAST")
+        val localModelB = fakeProfile("sl2", "Yerel B", 8.0f, 4_400_000_000L, "UNCENSORED,CREATIVE")
+        val profiles = listOf(cloudCoder, cloudReasoner, localModelA, localModelB)
+        val byId = profiles.associateBy { it.id }
+
+        val team = com.localgem.app.swarm.SwarmTeamBuilder.autoBuildTeam(
+            preset = com.localgem.app.swarm.SwarmPreset.CODING_SQUAD,
+            installedProfiles = profiles,
+            isEnglish = true
+        )
+        assertEquals(4, team.size)
+        assertEquals(1, team.count { it.isCoordinator })
+
+        // Verify local GGUF mutex serialization even in PARALLEL_COUNCIL mode
+        val activeLocal = java.util.concurrent.atomic.AtomicInteger(0)
+        val maxConcurrentLocal = java.util.concurrent.atomic.AtomicInteger(0)
+        val seenPrompts = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+
+        val orchestrator = com.localgem.app.swarm.SwarmOrchestrator { profile, _, userPrompt, onToken ->
+            seenPrompts.add(profile.id to userPrompt)
+            if (!profile.isCloudApi()) {
+                val cur = activeLocal.incrementAndGet()
+                maxConcurrentLocal.accumulateAndGet(cur, Math::max)
+                kotlinx.coroutines.delay(25)
+                activeLocal.decrementAndGet()
+            } else {
+                kotlinx.coroutines.delay(10)
+            }
+            val reply = "Contribution from ${profile.nickname}"
+            onToken(reply)
+            Result.success(com.localgem.app.swarm.SwarmAgentRunResult(reply, 20L, 50f))
+        }
+
+        val listener = object : com.localgem.app.swarm.SwarmProgressListener {
+            override fun onPhaseChanged(phaseLabel: String) = Unit
+            override fun onEntryUpserted(entry: com.localgem.app.swarm.SwarmBoardEntry) = Unit
+        }
+
+        // 1) Parallel Council with 2 local GGUF workers + 1 cloud worker + 1 cloud coordinator
+        val mixedMembers = listOf(
+            com.localgem.app.swarm.SwarmMemberConfig(profileId = localModelA.id, roleTitle = "Local 1", roleEmoji = "📱", roleInstruction = "L1"),
+            com.localgem.app.swarm.SwarmMemberConfig(profileId = localModelB.id, roleTitle = "Local 2", roleEmoji = "🐬", roleInstruction = "L2"),
+            com.localgem.app.swarm.SwarmMemberConfig(profileId = cloudCoder.id, roleTitle = "Cloud", roleEmoji = "💻", roleInstruction = "C1"),
+            com.localgem.app.swarm.SwarmMemberConfig(profileId = cloudReasoner.id, roleTitle = "Coord", roleEmoji = "👑", roleInstruction = "Synth", isCoordinator = true)
+        )
+        val parallelEntries = orchestrator.executeSwarm(
+            taskPrompt = "Build a cache module",
+            mode = com.localgem.app.swarm.SwarmMode.PARALLEL_COUNCIL,
+            members = mixedMembers,
+            profilesById = byId,
+            webContext = null,
+            isEnglish = true,
+            listener = listener
+        )
+        assertEquals(4, parallelEntries.size)
+        assertTrue(parallelEntries.last().isFinalSynthesis)
+        assertEquals("Local GGUF models must never load concurrently", 1, maxConcurrentLocal.get())
+        // Coordinator prompt must contain teammates' contributions
+        assertTrue(seenPrompts.last().second.contains("Contribution from"))
+
+        // 2) Debate Consensus runs 2 worker rounds + 1 coordinator synthesis
+        val debateMembers = listOf(
+            com.localgem.app.swarm.SwarmMemberConfig(profileId = cloudCoder.id, roleTitle = "A", roleEmoji = "💻", roleInstruction = "A"),
+            com.localgem.app.swarm.SwarmMemberConfig(profileId = cloudReasoner.id, roleTitle = "B", roleEmoji = "🧠", roleInstruction = "B"),
+            com.localgem.app.swarm.SwarmMemberConfig(profileId = cloudReasoner.id, roleTitle = "Coord", roleEmoji = "👑", roleInstruction = "Synth", isCoordinator = true)
+        )
+        val debateEntries = orchestrator.executeSwarm(
+            taskPrompt = "Compare architectures",
+            mode = com.localgem.app.swarm.SwarmMode.DEBATE_CONSENSUS,
+            members = debateMembers,
+            profilesById = byId,
+            webContext = null,
+            isEnglish = true,
+            listener = listener
+        )
+        // 2 workers * 2 rounds + 1 coordinator = 5 entries
+        assertEquals(5, debateEntries.size)
+        assertEquals(3, debateEntries.last().round)
+        assertTrue(debateEntries.last().isFinalSynthesis)
+    }
+
+    @Test
+    fun deviceGuard_adaptsAcrossAllAndroidRamAndCpuTiers() {
+        assertEquals(1024L, DeviceGuard.recommendedReserveMbForTotalRam(4096L))
+        assertEquals(1536L, DeviceGuard.recommendedReserveMbForTotalRam(6144L))
+        assertEquals(2048L, DeviceGuard.recommendedReserveMbForTotalRam(8192L))
+        assertEquals(2560L, DeviceGuard.recommendedReserveMbForTotalRam(12288L))
+        assertEquals(2560L, DeviceGuard.recommendedReserveMbForTotalRam(16384L))
+
+        assertEquals(2, DeviceGuard.recommendedThreadsForDevice(4))
+        assertEquals(4, DeviceGuard.recommendedThreadsForDevice(8))
+        assertEquals(6, DeviceGuard.recommendedThreadsForDevice(12))
+
+        // Verify a 6 GB phone with 1.5 GB adaptive reserve can safely run a 3B Q4 model (~2.24 GB)
+        val midRangePolicy = DeviceGuard.SafetyPolicy(systemReserveMb = 1536L, maxThreads = 4)
+        val check = DeviceGuard.checkModelLoadSafety(
+            availableRamMb = 4200L,
+            modelFileBytes = 2_241_003_904L,
+            requestedCtx = 4096,
+            policy = midRangePolicy
+        )
+        assertEquals(LoadSafetyVerdict.SAFE, check.verdict)
+    }
+
     private fun fakeProfile(
         id: String,
         nickname: String,

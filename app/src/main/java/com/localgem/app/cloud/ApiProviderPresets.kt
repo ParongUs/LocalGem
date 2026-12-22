@@ -205,20 +205,37 @@ object ApiProviderPresets {
             )
         ),
         ApiProviderPreset(
-            id = "github",
-            name = "GitHub Models",
-            emoji = "🐙",
-            baseUrl = "https://models.inference.ai.azure.com",
-            freeKeyUrl = "https://github.com/settings/tokens",
-            badgeTr = "GitHub Token ile Ücretsiz GPT & R1",
-            descriptionTr = "GitHub Personal Access Token (PAT) ile ücretsiz GPT-4o, DeepSeek-R1 ve Codestral modellerini çalıştırın.",
-            badgeEn = "Free GPT-4o & DeepSeek-R1 with GitHub Token",
-            descriptionEn = "Run GPT-4o, DeepSeek-R1, and Codestral free using a GitHub Personal Access Token.",
-            keyHint = "ghp_... / github_pat_...",
+            id = "huggingface",
+            name = "Hugging Face Router (Ücretsiz)",
+            emoji = "🤗",
+            baseUrl = "https://router.huggingface.co/v1",
+            freeKeyUrl = "https://huggingface.co/settings/tokens",
+            badgeTr = "Ücretsiz Token · Yüzlerce Açık Model (DeepSeek, Qwen, Llama)",
+            descriptionTr = "Ücretsiz Hugging Face token (Inference Providers izniyle) kullanarak DeepSeek, Qwen3 ve Llama modellerini tek OpenAI uyumlu uç noktadan çalıştırın. (Kapatılan GitHub Models için en güçlü ücretsiz alternatif.)",
+            badgeEn = "Free Token · Hundreds of Open Models (DeepSeek, Qwen, Llama)",
+            descriptionEn = "Run DeepSeek, Qwen3, and Llama models via a single OpenAI-compatible router using a free Hugging Face token (with Inference Providers permission). Ideal replacement for retired GitHub Models.",
+            keyHint = "hf_...",
             recommendedModels = listOf(
-                PresetCloudModel("gpt-4o", "GitHub GPT-4o", "🐙", listOf(RouteCategory.CODE, RouteCategory.GENERAL)),
-                PresetCloudModel("DeepSeek-R1", "GitHub R1", "🔮", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true),
-                PresetCloudModel("Codestral-2501", "GitHub Codestral", "💻", listOf(RouteCategory.CODE))
+                PresetCloudModel("deepseek-ai/DeepSeek-R1:fastest", "HF DeepSeek R1", "🔮", listOf(RouteCategory.REASONING, RouteCategory.CODE, RouteCategory.RESEARCH), isReasoning = true),
+                PresetCloudModel("Qwen/Qwen2.5-Coder-32B-Instruct:fastest", "HF Qwen Coder", "💻", listOf(RouteCategory.CODE)),
+                PresetCloudModel("meta-llama/Llama-3.3-70B-Instruct:fastest", "HF Llama 70B", "🦙", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE))
+            )
+        ),
+        ApiProviderPreset(
+            id = "sambanova",
+            name = "SambaNova Cloud (Ücretsiz)",
+            emoji = "⚡",
+            baseUrl = "https://api.sambanova.ai/v1",
+            freeKeyUrl = "https://cloud.sambanova.ai/",
+            badgeTr = "Kartsız Ücretsiz Katman · Ultra Hızlı Büyük Modeller",
+            descriptionTr = "Kredi kartı gerekmeden ücretsiz hesap anahtarıyla Gemma 4, GPT-OSS 120B ve GLM akıl yürütme modellerini saniyeler içinde çalıştırın.",
+            badgeEn = "No-Card Free Tier · Ultra-Fast Large Models",
+            descriptionEn = "Run Gemma 4, GPT-OSS 120B, and GLM reasoning models at blazing speed on the free evaluation tier with no credit card required.",
+            keyHint = "SambaNova API Key",
+            recommendedModels = listOf(
+                PresetCloudModel("gpt-oss-120b", "Samba GPT-OSS 120B", "🧠", listOf(RouteCategory.CODE, RouteCategory.REASONING, RouteCategory.RESEARCH), isReasoning = true),
+                PresetCloudModel("gemma-4-31B-it", "Samba Gemma 4 31B", "✨", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE, RouteCategory.CODE)),
+                PresetCloudModel("GLM-5.3", "Samba GLM 5.3", "⚡", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true)
             )
         ),
         ApiProviderPreset(

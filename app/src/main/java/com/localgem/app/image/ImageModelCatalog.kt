@@ -21,7 +21,7 @@ data class ImageCatalogModel(
 
 /**
  * Curated On-Device Stable Diffusion GGUF Models verified on Hugging Face
- * and tuned for Xiaomi 13 Pro (Snapdragon 8 Gen 2, 12 GB RAM).
+ * for arm64-v8a Android devices.
  */
 object ImageModelCatalog {
 
@@ -49,7 +49,7 @@ object ImageModelCatalog {
             fileName = "sdxl_turbo-q4_0.gguf",
             downloadUrl = "https://huggingface.co/FraserB-dev/sdxl-turbo-gguf/resolve/main/sdxl_turbo-q4_0.gguf?download=true",
             huggingFaceRepo = "FraserB-dev/sdxl-turbo-gguf",
-            summaryTr = "Snapdragon 8 Gen 2 üzerinde ~2.1 GB RAM ile test edilmiş SDXL Turbo! 1-4 adımda yüksek kaliteli offline görseller.",
+            summaryTr = "8 GB+ RAM'li Android cihazlarda ~2.1 GB bellek ile çalışan SDXL Turbo! 1-4 adımda yüksek kaliteli offline görseller.",
             defaultSteps = 2,
             defaultCfg = 1.0f,
             defaultSampler = "euler_a"

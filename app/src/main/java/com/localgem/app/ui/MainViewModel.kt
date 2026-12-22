@@ -45,7 +45,7 @@ import java.io.File
 import java.util.UUID
 
 enum class AppScreen {
-    CHAT, MODEL_HUB, DREAM_STUDIO, SAFETY
+    CHAT, SWARM, MODEL_HUB, DREAM_STUDIO, SAFETY
 }
 
 enum class DreamBackend(val labelTr: String) {
@@ -108,6 +108,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _dreamState = MutableStateFlow(DreamUiState())
     val dreamState: StateFlow<DreamUiState> = _dreamState.asStateFlow()
 
+    private val _swarmState = MutableStateFlow(com.localgem.app.swarm.SwarmUiState())
+    val swarmState: StateFlow<com.localgem.app.swarm.SwarmUiState> = _swarmState.asStateFlow()
+
     val settings: StateFlow<AppSettings> = settingsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
@@ -133,6 +136,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var generationJob: Job? = null
     private var dreamJob: Job? = null
+    private var swarmJob: Job? = null
     private var idleUnloadJob: Job? = null
     private var lastEngineSessionId: String? = null
     private var lastEngineProfileId: String? = null
@@ -148,6 +152,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     refreshDreamAssets()
                 }
             }
+        }
+        viewModelScope.launch {
+            installedProfiles.collect { ensureSwarmTeamReady() }
+        }
+        viewModelScope.launch {
+            apiProviders.collect { ensureSwarmTeamReady() }
         }
     }
 
@@ -657,7 +667,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             engineClient.unloadModel()
             lastEngineProfileId = null
-            _uiState.update { it.copy(bannerMessageTr = "Model bellekten boşaltıldı — RAM HyperOS'a iade edildi.") }
+            _uiState.update { it.copy(bannerMessageTr = "Model bellekten boşaltıldı — RAM sisteme iade edildi.") }
         }
     }
 
@@ -1334,6 +1344,442 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             file.delete()
             refreshDreamAssets()
+        }
+    }
+
+    // ==================== AI SWARM (MULTI-AI COLLABORATION) ====================
+
+    private fun validUsableProfiles(): List<AiProfileEntity> {
+        val enabledApiIds = apiProviders.value.filter { it.isReadyToUse() }.map { it.id }.toSet()
+        return installedProfiles.value.filter { p ->
+            if (p.isCloudApi()) p.apiProviderId in enabledApiIds
+            else p.localFilePath.isNotBlank() && File(p.localFilePath).exists()
+        }
+    }
+
+    fun ensureSwarmTeamReady() {
+        val usable = validUsableProfiles()
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        val cur = _swarmState.value
+        val validIds = usable.map { it.id }.toSet()
+        val stillValid = cur.members.filter { it.profileId in validIds }
+        if (usable.isEmpty()) {
+            if (cur.members.isNotEmpty()) {
+                _swarmState.update { it.copy(members = emptyList()) }
+            }
+            return
+        }
+        if (stillValid.size < 2 || stillValid.size != cur.members.size) {
+            val rebuilt = com.localgem.app.swarm.SwarmTeamBuilder.autoBuildTeam(
+                preset = cur.selectedPreset,
+                installedProfiles = usable,
+                isEnglish = isEn
+            )
+            _swarmState.update { it.copy(members = rebuilt) }
+        }
+    }
+
+    fun selectSwarmPreset(preset: com.localgem.app.swarm.SwarmPreset) {
+        val usable = validUsableProfiles()
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        val team = com.localgem.app.swarm.SwarmTeamBuilder.autoBuildTeam(preset, usable, isEn)
+        _swarmState.update {
+            it.copy(
+                selectedPreset = preset,
+                mode = preset.defaultMode,
+                members = team,
+                errorText = null
+            )
+        }
+    }
+
+    fun selectSwarmMode(mode: com.localgem.app.swarm.SwarmMode) {
+        _swarmState.update { it.copy(mode = mode) }
+    }
+
+    fun toggleSwarmWebResearch() {
+        _swarmState.update { it.copy(useWebResearch = !it.useWebResearch) }
+    }
+
+    fun autoRebuildSwarmTeam() {
+        val usable = validUsableProfiles()
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        val team = com.localgem.app.swarm.SwarmTeamBuilder.autoBuildTeam(_swarmState.value.selectedPreset, usable, isEn)
+        _swarmState.update { it.copy(members = team, errorText = null) }
+    }
+
+    fun updateSwarmMember(updated: com.localgem.app.swarm.SwarmMemberConfig) {
+        _swarmState.update { st ->
+            st.copy(members = st.members.map { if (it.id == updated.id) updated else it })
+        }
+    }
+
+    fun setSwarmCoordinator(memberId: String) {
+        _swarmState.update { st ->
+            st.copy(members = st.members.map { it.copy(isCoordinator = it.id == memberId) })
+        }
+    }
+
+    fun addSwarmMember() {
+        val usable = validUsableProfiles()
+        if (usable.isEmpty()) return
+        val cur = _swarmState.value.members
+        if (cur.size >= 6) return
+        val usedIds = cur.map { it.profileId }.toSet()
+        val nextProfile = usable.firstOrNull { it.id !in usedIds } ?: usable.first()
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        val workerCount = cur.count { !it.isCoordinator } + 1
+        val newMember = com.localgem.app.swarm.SwarmMemberConfig(
+            profileId = nextProfile.id,
+            roleTitle = if (isEn) "Specialist $workerCount" else "Uzman $workerCount",
+            roleEmoji = "🤖",
+            roleInstruction = if (isEn) {
+                "Contribute an independent perspective, spot missing details, and propose concrete improvements."
+            } else {
+                "Bağımsız bir bakış açısı sun, eksik noktaları yakala ve somut iyileştirmeler öner."
+            },
+            isCoordinator = false
+        )
+        // Keep coordinator at the end for clear visual hierarchy
+        val workers = cur.filter { !it.isCoordinator } + newMember
+        val coords = cur.filter { it.isCoordinator }
+        _swarmState.update { it.copy(members = workers + coords) }
+    }
+
+    fun removeSwarmMember(memberId: String) {
+        _swarmState.update { st ->
+            if (st.members.size <= 2) return@update st
+            val remaining = st.members.filter { it.id != memberId }
+            val hasCoord = remaining.any { it.isCoordinator }
+            val normalized = if (hasCoord) remaining else remaining.mapIndexed { idx, m ->
+                m.copy(isCoordinator = idx == remaining.lastIndex)
+            }
+            st.copy(members = normalized)
+        }
+    }
+
+    fun clearSwarmBoard() {
+        if (_swarmState.value.isRunning) return
+        _swarmState.update {
+            it.copy(
+                boardEntries = emptyList(),
+                webSources = emptyList(),
+                phaseLabel = null,
+                errorText = null
+            )
+        }
+    }
+
+    fun stopSwarm() {
+        swarmJob?.cancel()
+        swarmJob = null
+        cloudApiClient.abortCurrentRequest()
+        engineClient.abortGeneration()
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        _swarmState.update { st ->
+            st.copy(
+                isRunning = false,
+                phaseLabel = if (isEn) "Swarm stopped by user." else "Swarm kullanıcı tarafından durduruldu.",
+                boardEntries = st.boardEntries.map { entry ->
+                    if (entry.status == com.localgem.app.swarm.SwarmAgentStatus.RUNNING ||
+                        entry.status == com.localgem.app.swarm.SwarmAgentStatus.WAITING
+                    ) {
+                        entry.copy(
+                            status = com.localgem.app.swarm.SwarmAgentStatus.ERROR,
+                            errorMessage = if (isEn) "Stopped" else "Durduruldu"
+                        )
+                    } else entry
+                }
+            )
+        }
+    }
+
+    fun runSwarmTask(rawPrompt: String) {
+        val taskPrompt = rawPrompt.trim()
+        if (taskPrompt.isBlank() || _swarmState.value.isRunning) return
+
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        val usable = validUsableProfiles()
+        if (usable.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    bannerMessageTr = if (isEn) {
+                        "Add at least one Free API or Local GGUF AI first to start a Swarm."
+                    } else {
+                        "Swarm başlatmak için önce en az bir Ücretsiz API veya Yerel GGUF AI ekleyin."
+                    }
+                )
+            }
+            return
+        }
+
+        ensureSwarmTeamReady()
+        val snapshot = _swarmState.value
+        val members = snapshot.members.ifEmpty {
+            com.localgem.app.swarm.SwarmTeamBuilder.autoBuildTeam(snapshot.selectedPreset, usable, isEn)
+        }
+        val profilesById = usable.associateBy { it.id }
+
+        swarmJob?.cancel()
+        swarmJob = viewModelScope.launch {
+            _swarmState.update {
+                it.copy(
+                    members = members,
+                    isRunning = true,
+                    lastTaskPrompt = taskPrompt,
+                    boardEntries = emptyList(),
+                    webSources = emptyList(),
+                    errorText = null,
+                    phaseLabel = if (isEn) "Initializing Swarm Board..." else "Swarm Panosu hazırlanıyor..."
+                )
+            }
+
+            try {
+                // Optional shared live Web Research for the entire Swarm team
+                var webContext: String? = null
+                if (snapshot.useWebResearch) {
+                    _swarmState.update {
+                        it.copy(
+                            phaseLabel = if (isEn) "🌐 Gathering live web sources for the Swarm..."
+                            else "🌐 Swarm takımı için canlı internet araştırması yapılıyor..."
+                        )
+                    }
+                    val research = webResearchEngine.researchForPrompt(
+                        userPrompt = taskPrompt,
+                        mode = WebAccessMode.ALWAYS,
+                        isCloudApi = members.all { profilesById[it.profileId]?.isCloudApi() == true }
+                    )
+                    if (research != null && research.sources.isNotEmpty()) {
+                        webContext = research.contextBlock
+                        _swarmState.update { it.copy(webSources = research.sources) }
+                    }
+                }
+
+                val orchestrator = com.localgem.app.swarm.SwarmOrchestrator { profile, sysPrompt, usrPrompt, onToken ->
+                    runSwarmAgent(profile, sysPrompt, usrPrompt, onToken)
+                }
+
+                val listener = object : com.localgem.app.swarm.SwarmProgressListener {
+                    override fun onPhaseChanged(phaseLabel: String) {
+                        _swarmState.update { it.copy(phaseLabel = phaseLabel) }
+                    }
+
+                    override fun onEntryUpserted(entry: com.localgem.app.swarm.SwarmBoardEntry) {
+                        _swarmState.update { st ->
+                            val idx = st.boardEntries.indexOfFirst { it.entryId == entry.entryId }
+                            val nextList = if (idx >= 0) {
+                                st.boardEntries.toMutableList().apply { set(idx, entry) }
+                            } else {
+                                st.boardEntries + entry
+                            }
+                            st.copy(boardEntries = nextList)
+                        }
+                    }
+                }
+
+                orchestrator.executeSwarm(
+                    taskPrompt = taskPrompt,
+                    mode = snapshot.mode,
+                    members = members,
+                    profilesById = profilesById,
+                    webContext = webContext,
+                    isEnglish = isEn,
+                    listener = listener
+                )
+
+                _swarmState.update {
+                    it.copy(
+                        isRunning = false,
+                        phaseLabel = if (isEn) "✅ Swarm completed!" else "✅ Swarm iş birliği tamamlandı!"
+                    )
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _swarmState.update {
+                    it.copy(
+                        isRunning = false,
+                        phaseLabel = null,
+                        errorText = t.message ?: if (isEn) "Swarm failed." else "Swarm yürütülürken hata oluştu."
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun runSwarmAgent(
+        profile: AiProfileEntity,
+        systemPrompt: String,
+        userPrompt: String,
+        onToken: (String) -> Unit
+    ): Result<com.localgem.app.swarm.SwarmAgentRunResult> {
+        val startMs = System.currentTimeMillis()
+        val buf = StringBuilder()
+        var finalTps = 0f
+        var streamError: String? = null
+
+        if (profile.isCloudApi()) {
+            val provider = apiProviders.value.find { it.id == profile.apiProviderId && it.isReadyToUse() }
+                ?: return Result.failure(IllegalStateException("${profile.nickname} için bağlı API sağlayıcısı aktif değil."))
+
+            cloudApiClient.streamChat(
+                provider = provider,
+                modelId = profile.remoteModelId.orEmpty(),
+                systemPrompt = systemPrompt,
+                history = emptyList(),
+                userPrompt = userPrompt,
+                temperature = profile.temperature,
+                topP = profile.topP,
+                maxTokens = profile.maxTokens.coerceIn(1024, 4096)
+            ).collect { ev ->
+                when (ev) {
+                    is StreamEvent.Token -> {
+                        buf.append(ev.chunk)
+                        onToken(ev.chunk)
+                    }
+                    is StreamEvent.Completed -> finalTps = ev.tokensPerSec
+                    is StreamEvent.Error -> streamError = ev.message
+                    is StreamEvent.ThermalNotice -> Unit
+                }
+            }
+        } else {
+            // Local GGUF execution (already serialized by SwarmOrchestrator's localEngineMutex)
+            val curSettings = settings.value
+            val needsLoad = engineState.value.loadedModelPath != profile.localFilePath
+            if (needsLoad) {
+                if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && profile.fileSizeBytes > 3_500_000_000L) {
+                    TempRootHelper.dropCleanPageCaches()
+                }
+                val freshTelemetry = DeviceGuard.readTelemetry(app, curSettings.toSafetyPolicy())
+                val memCheck = DeviceGuard.checkModelLoadSafety(
+                    availableRamMb = freshTelemetry.availableRamMb,
+                    modelFileBytes = profile.fileSizeBytes,
+                    requestedCtx = profile.contextSize,
+                    policy = curSettings.toSafetyPolicy()
+                )
+                if (memCheck.verdict == LoadSafetyVerdict.BLOCKED_OOM_RISK) {
+                    return Result.failure(IllegalStateException(memCheck.reasonTr))
+                }
+                val rc = engineClient.loadModel(
+                    modelPath = profile.localFilePath,
+                    nCtx = memCheck.recommendedCtx,
+                    nBatch = 256,
+                    nThreads = freshTelemetry.recommendedThreads,
+                    kvQuantQ8 = curSettings.kvQuantQ8,
+                    useMmap = true
+                )
+                if (rc != 0) {
+                    return Result.failure(IllegalStateException("Yerel model yüklenemedi (kod: $rc)."))
+                }
+                val enginePid = engineState.value.enginePid
+                if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && enginePid > 1) {
+                    TempRootHelper.markEngineProcessSacrificial(enginePid)
+                }
+            }
+
+            // Force fresh KV cache for each Swarm turn and invalidate ChatSession cache
+            lastEngineSessionId = null
+            lastEngineProfileId = profile.id
+
+            engineClient.streamReply(
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                temperature = profile.temperature,
+                topP = profile.topP,
+                repeatPenalty = profile.repeatPenalty,
+                maxTokens = profile.maxTokens.coerceAtMost(2048),
+                resetSessionFirst = true
+            ).collect { ev ->
+                when (ev) {
+                    is StreamEvent.Token -> {
+                        buf.append(ev.chunk)
+                        onToken(ev.chunk)
+                    }
+                    is StreamEvent.Completed -> finalTps = ev.tokensPerSec
+                    is StreamEvent.Error -> streamError = ev.message
+                    is StreamEvent.ThermalNotice -> Unit
+                }
+            }
+            scheduleIdleAutoUnload()
+        }
+
+        if (streamError != null && buf.isBlank()) {
+            return Result.failure(IllegalStateException(streamError))
+        }
+        val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+        return Result.success(
+            com.localgem.app.swarm.SwarmAgentRunResult(
+                fullText = buf.toString(),
+                elapsedMs = elapsed,
+                tokensPerSec = finalTps
+            )
+        )
+    }
+
+    fun exportSwarmToChat() {
+        val st = _swarmState.value
+        val synth = st.boardEntries.lastOrNull { it.isFinalSynthesis && it.rawText.isNotBlank() }
+            ?: st.boardEntries.lastOrNull { it.rawText.isNotBlank() }
+            ?: return
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        val task = st.lastTaskPrompt.ifBlank { if (isEn) "Swarm Task" else "Swarm Görevi" }
+
+        viewModelScope.launch {
+            val sessionId = UUID.randomUUID().toString()
+            val now = System.currentTimeMillis()
+            val title = "🐝 ${task.take(36)}"
+            chatDao.upsertSession(
+                ChatSessionEntity(
+                    id = sessionId,
+                    title = title,
+                    createdAt = now,
+                    updatedAt = now,
+                    pinnedProfileId = null
+                )
+            )
+            chatDao.upsertMessage(
+                ChatMessageEntity(
+                    id = UUID.randomUUID().toString(),
+                    sessionId = sessionId,
+                    role = "user",
+                    content = task,
+                    timestamp = now
+                )
+            )
+            val (thinking, cleanAnswer) = splitThinkTags(synth.rawText)
+            val workersSummary = st.boardEntries
+                .filter { !it.isFinalSynthesis && it.status == com.localgem.app.swarm.SwarmAgentStatus.DONE }
+                .joinToString("\n\n") { entry ->
+                    val (_, wClean) = splitThinkTags(entry.rawText)
+                    "【${entry.roleEmoji} ${entry.roleTitle} · ${entry.nickname}】\n${wClean.take(500)}"
+                }
+            val combinedThinking = listOf(workersSummary, thinking)
+                .filter { it.isNotBlank() }
+                .joinToString("\n\n---\n\n")
+                .ifBlank { null }
+
+            chatDao.upsertMessage(
+                ChatMessageEntity(
+                    id = UUID.randomUUID().toString(),
+                    sessionId = sessionId,
+                    role = "assistant",
+                    content = cleanAnswer.ifBlank { synth.rawText },
+                    thinkingContent = combinedThinking,
+                    modelNickname = "Swarm · ${synth.nickname}",
+                    modelEmoji = "🐝",
+                    routingBadge = "${st.mode.emoji} ${st.mode.title(isEn)} (${st.members.size} AI)",
+                    tokensPerSec = synth.tokensPerSec,
+                    timestamp = now + 10L,
+                    webSourcesJson = WebResearchEngine.serializeSources(st.webSources)
+                )
+            )
+            _uiState.update {
+                it.copy(
+                    activeSessionId = sessionId,
+                    currentScreen = AppScreen.CHAT,
+                    bannerMessageTr = if (isEn) "Swarm report saved to chat!" else "Swarm çıktısı sohbete aktarıldı!"
+                )
+            }
         }
     }
 }

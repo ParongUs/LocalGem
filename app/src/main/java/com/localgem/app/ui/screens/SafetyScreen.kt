@@ -38,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,8 +103,11 @@ fun SafetyScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
+                val deviceLabel = remember { com.localgem.app.safety.DeviceGuard.deviceDisplayName() }
+                val totalRamStr = telemetry?.let { String.format("%.1f GB RAM", it.totalRamMb / 1024f) }
+                val cores = remember { Runtime.getRuntime().availableProcessors() }
                 Text(
-                    text = s.safetySubtitle,
+                    text = if (totalRamStr != null) "$deviceLabel · $totalRamStr · ${cores}C" else s.safetySubtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -146,7 +150,7 @@ fun SafetyScreen(
 
             // --- Live RAM Card ---
             item {
-                val totalGb = (telemetry?.totalRamMb ?: 12288L) / 1024f
+                val totalGb = (telemetry?.totalRamMb ?: 8192L) / 1024f
                 val availGb = (telemetry?.availableRamMb ?: 0L) / 1024f
                 val usedGb = (telemetry?.usedByAndroidMb ?: 0L) / 1024f
                 val reserveGb = settings.systemReserveMb / 1024f
@@ -220,7 +224,7 @@ fun SafetyScreen(
                             )
                             telemetry?.socTempC?.let { soc ->
                                 Text(
-                                    text = String.format("Snapdragon SoC: %.1f°C", soc),
+                                    text = String.format("SoC / CPU: %.1f°C", soc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -308,18 +312,18 @@ fun SafetyScreen(
                 ) {
                     Text(String.format(s.systemReserveSliderFormat, settings.systemReserveMb / 1024f))
                     Slider(
-                        value = settings.systemReserveMb.toFloat(),
+                        value = settings.systemReserveMb.toFloat().coerceIn(1024f, 4608f),
                         onValueChange = { onReserveChange(it.toLong()) },
-                        valueRange = 2048f..4608f,
-                        steps = 9
+                        valueRange = 1024f..4608f,
+                        steps = 13
                     )
 
                     Text(String.format(s.maxThreadsSliderFormat, settings.maxThreads))
                     Slider(
-                        value = settings.maxThreads.toFloat(),
+                        value = settings.maxThreads.toFloat().coerceIn(2f, 8f),
                         onValueChange = { onThreadsChange(it.toInt()) },
-                        valueRange = 2f..6f,
-                        steps = 3
+                        valueRange = 2f..8f,
+                        steps = 5
                     )
 
                     Text(String.format(s.thermalCapSliderFormat, settings.thermalCapC))

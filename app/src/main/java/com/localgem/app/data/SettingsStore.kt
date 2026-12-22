@@ -1,5 +1,6 @@
 package com.localgem.app.data
 
+import android.app.ActivityManager
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -17,8 +18,8 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore by preferencesDataStore(name = "localgem_settings")
 
 data class AppSettings(
-    val systemReserveMb: Long = 2800L, // 2.8 GB strictly reserved for Xiaomi 13 Pro HyperOS/SystemUI
-    val maxThreads: Int = 4,           // SD 8 Gen 2 optimal cool thread count
+    val systemReserveMb: Long = 2048L, // Auto-scaled per device RAM (4 GB - 16 GB+)
+    val maxThreads: Int = 4,           // Auto-scaled per device CPU core count
     val thermalCapC: Float = 43.5f,
     val kvQuantQ8: Boolean = true,
     val autoUnloadMinutes: Int = 3,
@@ -37,6 +38,18 @@ data class AppSettings(
 }
 
 class SettingsStore(private val context: Context) {
+
+    private val defaultReserveMb: Long by lazy {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(info)
+        val totalMb = (info.totalMem / (1024L * 1024L)).coerceAtLeast(4096L)
+        DeviceGuard.recommendedReserveMbForTotalRam(totalMb)
+    }
+
+    private val defaultMaxThreads: Int by lazy {
+        DeviceGuard.recommendedThreadsForDevice()
+    }
 
     private object Keys {
         val SYSTEM_RESERVE_MB = longPreferencesKey("system_reserve_mb")
@@ -57,8 +70,8 @@ class SettingsStore(private val context: Context) {
         val langRaw = p[Keys.APP_LANGUAGE]
         val lang = AppLanguage.entries.find { it.name == langRaw } ?: AppLanguage.SYSTEM
         AppSettings(
-            systemReserveMb = p[Keys.SYSTEM_RESERVE_MB] ?: 2800L,
-            maxThreads = p[Keys.MAX_THREADS] ?: 4,
+            systemReserveMb = p[Keys.SYSTEM_RESERVE_MB] ?: defaultReserveMb,
+            maxThreads = p[Keys.MAX_THREADS] ?: defaultMaxThreads,
             thermalCapC = p[Keys.THERMAL_CAP_C] ?: 43.5f,
             kvQuantQ8 = p[Keys.KV_QUANT_Q8] ?: true,
             autoUnloadMinutes = p[Keys.AUTO_UNLOAD_MIN] ?: 3,
@@ -71,11 +84,11 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun updateSystemReserveMb(mb: Long) {
-        context.dataStore.edit { it[Keys.SYSTEM_RESERVE_MB] = mb.coerceIn(2048L, 4608L) }
+        context.dataStore.edit { it[Keys.SYSTEM_RESERVE_MB] = mb.coerceIn(1024L, 4608L) }
     }
 
     suspend fun updateMaxThreads(threads: Int) {
-        context.dataStore.edit { it[Keys.MAX_THREADS] = threads.coerceIn(2, 6) }
+        context.dataStore.edit { it[Keys.MAX_THREADS] = threads.coerceIn(2, 8) }
     }
 
     suspend fun updateThermalCapC(tempC: Float) {

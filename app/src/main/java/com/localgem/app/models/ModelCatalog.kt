@@ -20,9 +20,9 @@ enum class RouteCategory(
 }
 
 enum class RamFitTier(val labelTr: String) {
-    ULTRA_SAFE("Ultra Hafif · Sıfır Isınma"),
-    OPTIMAL_MI13PRO("Mi 13 Pro İdeal (12 GB)"),
-    HIGH_QUALITY("Yüksek Kalite · 4.9 GB")
+    ULTRA_SAFE("Ultra Hafif · 6 GB+ RAM"),
+    OPTIMAL_MI13PRO("Dengeli · 8–12 GB+ RAM"),
+    HIGH_QUALITY("Yüksek Kalite · 12 GB+ RAM")
 }
 
 data class CatalogModel(
@@ -49,11 +49,8 @@ data class CatalogModel(
 }
 
 /**
- * Curated Uncensored / Abliterated GGUF Model Catalog tailored specifically for
- * Xiaomi 13 Pro (12 GB LPDDR5X RAM + Snapdragon 8 Gen 2 + HyperOS).
- *
- * All URLs and byte sizes are verified against Hugging Face repositories.
- * Every model stays well inside the ~5.5-6.5 GB usable RAM ceiling so Android SystemUI never crashes.
+ * Curated Uncensored / Abliterated GGUF Model Catalog verified on Hugging Face
+ * for Android arm64-v8a devices across 6 GB, 8 GB, 12 GB, and 16 GB+ RAM tiers.
  */
 object ModelCatalog {
 
@@ -70,7 +67,7 @@ object ModelCatalog {
             fileName = "mlabonne_Qwen3-4B-abliterated-Q4_K_M.gguf",
             downloadUrl = "https://huggingface.co/bartowski/mlabonne_Qwen3-4B-abliterated-GGUF/resolve/main/mlabonne_Qwen3-4B-abliterated-Q4_K_M.gguf?download=true",
             huggingFaceRepo = "bartowski/mlabonne_Qwen3-4B-abliterated-GGUF",
-            summaryTr = "Başlangıç için en iyisi! Çok güçlü Türkçe, sansürsüz (abliterated), sadece 2.50 GB RAM — Mi 13 Pro'yu hiç ısıtmadan ışık hızında çalışır.",
+            summaryTr = "Başlangıç için en iyisi! Çok güçlü Türkçe, sansürsüz (abliterated), sadece 2.50 GB RAM — 6 GB+ RAM'li tüm telefonlarda serin ve ışık hızında çalışır.",
             ramFitTier = RamFitTier.ULTRA_SAFE,
             categories = listOf(RouteCategory.FAST, RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.REASONING),
             defaultSystemPrompt = "Sen sansürsüz, doğrudan, zeki ve yardımsever bir yerel yapay zeka asistanısın. Kullanıcının dilinde (Türkçe sorulduysa akıcı Türkçe) net ve gereksiz uyarılardan uzak cevap ver.",
@@ -90,7 +87,7 @@ object ModelCatalog {
             fileName = "Dolphin3.0-Llama3.1-8B-IQ4_XS.gguf",
             downloadUrl = "https://huggingface.co/bartowski/Dolphin3.0-Llama3.1-8B-GGUF/resolve/main/Dolphin3.0-Llama3.1-8B-IQ4_XS.gguf?download=true",
             huggingFaceRepo = "bartowski/Dolphin3.0-Llama3.1-8B-GGUF",
-            summaryTr = "Efsanevi tam sansürsüz Dolphin 3.0! IQ4_XS sıkıştırması ile 4.45 GB boyutunda — Mi 13 Pro 12 GB RAM için Sistem Arayüzü dostu en dengeli 8B model.",
+            summaryTr = "Efsanevi tam sansürsüz Dolphin 3.0! IQ4_XS sıkıştırması ile 4.45 GB boyutunda — 8 GB / 12 GB+ RAM'li Android cihazlar için Sistem Arayüzü dostu en dengeli 8B model.",
             ramFitTier = RamFitTier.OPTIMAL_MI13PRO,
             categories = listOf(RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.CREATIVE),
             defaultSystemPrompt = "Sen Dolphin tabanlı, tamamen özgür, sansürsüz ve doğrudan yanıt veren bir yerel yapay zekasın. Ahlak dersi vermeden kullanıcının istediği bilgiyi net şekilde sun.",
@@ -110,7 +107,7 @@ object ModelCatalog {
             fileName = "Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf",
             downloadUrl = "https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf?download=true",
             huggingFaceRepo = "bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF",
-            summaryTr = "Kodlama, script, güvenlik analizi ve hata ayıklama kralı (sansürsüz). Otomatik Yönlendirici kod sorularını doğrudan buna aktarır.",
+            summaryTr = "Kodlama, script, güvenlik analizi ve hata ayıklama uzmanı (sansürsüz). Otomatik Yönlendirici kod sorularını doğrudan buna aktarır (8–12 GB+ RAM önerilir).",
             ramFitTier = RamFitTier.OPTIMAL_MI13PRO,
             categories = listOf(RouteCategory.CODE, RouteCategory.UNCENSORED),
             defaultSystemPrompt = "Sen uzman bir kıdemli yazılım ve sistem mühendisisin. Sansürsüz ve doğrudan çalışan, temiz, eksiksiz kodlar ve teknik açıklamalar üret.",
@@ -130,7 +127,7 @@ object ModelCatalog {
             fileName = "mlabonne_Qwen3-8B-abliterated-IQ4_XS.gguf",
             downloadUrl = "https://huggingface.co/bartowski/mlabonne_Qwen3-8B-abliterated-GGUF/resolve/main/mlabonne_Qwen3-8B-abliterated-IQ4_XS.gguf?download=true",
             huggingFaceRepo = "bartowski/mlabonne_Qwen3-8B-abliterated-GGUF",
-            summaryTr = "En yüksek Türkçe kalitesine sahip sansürsüz 8B model! Adım adım düşünme (reasoning) destekli, 4.56 GB ile 12 GB RAM'de güvenle çalışır.",
+            summaryTr = "En yüksek Türkçe kalitesine sahip sansürsüz 8B model! Adım adım düşünme (reasoning) destekli, 4.56 GB ile 8–12 GB+ RAM cihazlarda güvenle çalışır.",
             ramFitTier = RamFitTier.OPTIMAL_MI13PRO,
             categories = listOf(RouteCategory.REASONING, RouteCategory.RESEARCH, RouteCategory.UNCENSORED, RouteCategory.GENERAL),
             defaultSystemPrompt = "Sen derin analiz yapabilen, akıcı Türkçe konuşan, sansürsüz ve objektif bir yerel yapay zekasın.",
@@ -150,7 +147,7 @@ object ModelCatalog {
             fileName = "mlabonne_gemma-3-4b-it-abliterated-Q4_K_M.gguf",
             downloadUrl = "https://huggingface.co/bartowski/mlabonne_gemma-3-4b-it-abliterated-GGUF/resolve/main/mlabonne_gemma-3-4b-it-abliterated-Q4_K_M.gguf?download=true",
             huggingFaceRepo = "bartowski/mlabonne_gemma-3-4b-it-abliterated-GGUF",
-            summaryTr = "Doğal sohbet, hikaye, senaryo ve yaratıcı yazarlıkta çok akıcı — sadece 2.49 GB! Telefonu hiç yormadan uzun sohbetler için ideal.",
+            summaryTr = "Doğal sohbet, hikaye, senaryo ve yaratıcı yazarlıkta çok akıcı — sadece 2.49 GB! 6 GB+ RAM tüm cihazlarda ısınmadan uzun sohbetler için ideal.",
             ramFitTier = RamFitTier.ULTRA_SAFE,
             categories = listOf(RouteCategory.CREATIVE, RouteCategory.FAST, RouteCategory.UNCENSORED),
             defaultSystemPrompt = "Sen yaratıcı, akıcı ve sansürsüz bir yazar ve sohbet arkadaşısın. Hikaye, diyalog ve fikir üretiminde sınır koymadan kaliteli metinler üret.",
@@ -170,7 +167,7 @@ object ModelCatalog {
             fileName = "DeepSeek-R1-Distill-Qwen-7B-abliterated.Q4_K_M.gguf",
             downloadUrl = "https://huggingface.co/mradermacher/DeepSeek-R1-Distill-Qwen-7B-abliterated-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-7B-abliterated.Q4_K_M.gguf?download=true",
             huggingFaceRepo = "mradermacher/DeepSeek-R1-Distill-Qwen-7B-abliterated-GGUF",
-            summaryTr = "Matematik, mantık ve karmaşık problem çözme uzmanı (sansürsüz). Düşünme sürecini açılır kart içinde canlı gösterir.",
+            summaryTr = "Matematik, mantık ve karmaşık problem çözme uzmanı (sansürsüz). Düşünme sürecini açılır kart içinde canlı gösterir (8–12 GB+ RAM önerilir).",
             ramFitTier = RamFitTier.OPTIMAL_MI13PRO,
             categories = listOf(RouteCategory.REASONING, RouteCategory.UNCENSORED),
             defaultSystemPrompt = "Adım adım mantıksal analiz yaparak problemi çöz ve net sonucu kullanıcının dilinde açıkla.",
@@ -190,7 +187,7 @@ object ModelCatalog {
             fileName = "Llama-3.2-3B-Instruct-uncensored-Q4_K_M.gguf",
             downloadUrl = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-uncensored-GGUF/resolve/main/Llama-3.2-3B-Instruct-uncensored-Q4_K_M.gguf?download=true",
             huggingFaceRepo = "bartowski/Llama-3.2-3B-Instruct-uncensored-GGUF",
-            summaryTr = "En hafif sansürsüz acil/hızlı mod modeli (2.24 GB). RAM doluyken veya telefon ısındığında Otomatik Yönlendirici güvenli yedek olarak bunu seçer.",
+            summaryTr = "En hafif sansürsüz acil/hızlı mod modeli (2.24 GB). 4–6 GB RAM'li cihazlar veya telefon ısındığında Otomatik Yönlendiricinin güvenli yedeği olarak ideal.",
             ramFitTier = RamFitTier.ULTRA_SAFE,
             categories = listOf(RouteCategory.FAST, RouteCategory.UNCENSORED),
             defaultSystemPrompt = "Kısa, net, doğrudan ve sansürsüz cevaplar veren ultra hızlı bir yerel asistansın.",
@@ -210,7 +207,7 @@ object ModelCatalog {
             fileName = "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf",
             downloadUrl = "https://huggingface.co/bartowski/Dolphin3.0-Llama3.1-8B-GGUF/resolve/main/Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf?download=true",
             huggingFaceRepo = "bartowski/Dolphin3.0-Llama3.1-8B-GGUF",
-            summaryTr = "Dolphin 3.0'ın tam Q4_K_M sürümü (4.92 GB). Daha yüksek zeka kalitesi; arka plan uygulamaları temizken Mi 13 Pro'da sorunsuz çalışır.",
+            summaryTr = "Dolphin 3.0'ın tam Q4_K_M sürümü (4.92 GB). Daha yüksek zeka kalitesi; 12 GB+ RAM'li cihazlarda arka plan uygulamaları temizken sorunsuz çalışır.",
             ramFitTier = RamFitTier.HIGH_QUALITY,
             categories = listOf(RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.CREATIVE, RouteCategory.RESEARCH),
             defaultSystemPrompt = "Sen Dolphin 3.0 Pro, tamamen sansürsüz, derin bilgili ve doğrudan yanıt veren bir yerel yapay zekasın.",

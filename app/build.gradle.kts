@@ -14,13 +14,13 @@ android {
         applicationId = "com.localgem.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.5.0-mi13pro"
+        versionCode = 8
+        versionName = "1.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            // Xiaomi 13 Pro (Snapdragon 8 Gen 2) uses arm64-v8a
+            // Modern 64-bit Android devices (Qualcomm, MediaTek, Exynos, Tensor, etc.)
             abiFilters += listOf("arm64-v8a")
         }
 

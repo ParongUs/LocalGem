@@ -19,13 +19,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Multi-provider OpenAI-compatible SSE streaming client.
- * Works with Google Gemini OpenAI endpoint, Groq, OpenRouter, Cerebras,
- * Mistral, GitHub Models, NVIDIA NIM, and custom/LAN endpoints (Ollama, LM Studio).
+ * Supports concurrent parallel streams (for AI Swarm collaboration) across
+ * Google Gemini, Groq, OpenRouter, Hugging Face Router, SambaNova, Cerebras,
+ * Mistral, Pollinations, Arli AI, Venice AI, NVIDIA NIM, and custom/LAN servers.
  */
 class CloudApiClient {
 
@@ -35,10 +36,13 @@ class CloudApiClient {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    private val activeCall = AtomicReference<Call?>(null)
+    // Track all in-flight calls so multiple Swarm workers can stream simultaneously
+    private val activeCalls = CopyOnWriteArraySet<Call>()
 
     fun abortCurrentRequest() {
-        activeCall.getAndSet(null)?.cancel()
+        val snapshot = activeCalls.toList()
+        activeCalls.clear()
+        snapshot.forEach { runCatching { it.cancel() } }
     }
 
     /**
@@ -47,11 +51,14 @@ class CloudApiClient {
     suspend fun fetchModels(baseUrl: String, apiKey: String): Result<List<String>> = withContext(Dispatchers.IO) {
         try {
             val cleanBase = baseUrl.trim().trimEnd('/')
+            if (isRetiredGitHubModelsUrl(cleanBase)) {
+                return@withContext Result.failure(IllegalStateException(RETIRED_GITHUB_MODELS_MSG))
+            }
             val url = "$cleanBase/models"
             val reqBuilder = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
-                .header("User-Agent", "LocalGem-Android/1.4")
+                .header("User-Agent", "LocalGem-Android/1.6")
                 .get()
             if (apiKey.trim().isNotEmpty()) {
                 reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
@@ -77,6 +84,7 @@ class CloudApiClient {
 
     /**
      * Streams a multi-turn chat completion token-by-token via SSE.
+     * Thread-safe and safe to invoke concurrently from multiple Swarm workers.
      * Supports standard delta.content AND reasoning models (delta.reasoning_content / delta.reasoning).
      */
     fun streamChat(
@@ -90,6 +98,11 @@ class CloudApiClient {
         maxTokens: Int
     ): Flow<StreamEvent> = callbackFlow {
         val cleanBase = provider.baseUrl.trim().trimEnd('/')
+        if (isRetiredGitHubModelsUrl(cleanBase)) {
+            trySend(StreamEvent.Error(RETIRED_GITHUB_MODELS_MSG))
+            close()
+            return@callbackFlow
+        }
         val url = "$cleanBase/chat/completions"
 
         val messagesJson = JSONArray()
@@ -123,7 +136,7 @@ class CloudApiClient {
             .url(url)
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
-            .header("User-Agent", "LocalGem-Android/1.4")
+            .header("User-Agent", "LocalGem-Android/1.6")
 
         if (provider.apiKey.trim().isNotEmpty()) {
             reqBuilder.header("Authorization", "Bearer ${provider.apiKey.trim()}")
@@ -139,7 +152,7 @@ class CloudApiClient {
             .build()
 
         val call = client.newCall(request)
-        activeCall.set(call)
+        activeCalls.add(call)
 
         val job = launch(Dispatchers.IO) {
             var tokenEstimate = 0
@@ -210,7 +223,7 @@ class CloudApiClient {
                     return@launch
                 }
             } finally {
-                activeCall.compareAndSet(call, null)
+                activeCalls.remove(call)
             }
 
             val elapsedSec = ((System.nanoTime() - genStart).coerceAtLeast(1L)) / 1_000_000_000.0f
@@ -220,9 +233,8 @@ class CloudApiClient {
         }
 
         awaitClose {
-            if (activeCall.compareAndSet(call, null)) {
-                call.cancel()
-            }
+            activeCalls.remove(call)
+            runCatching { call.cancel() }
             job.cancel()
         }
     }
@@ -304,16 +316,29 @@ class CloudApiClient {
             }
         }
 
+        const val RETIRED_GITHUB_MODELS_MSG =
+            "GitHub Models API (models.inference.ai.azure.com & models.github.ai) 30 Temmuz 2026'da GitHub tarafından kalıcı olarak kapatıldı. " +
+                "Bunun yerine ücretsiz Hugging Face Router, SambaNova Cloud, OpenRouter (:free), Google Gemini, Groq veya Pollinations AI kullanabilirsiniz."
+
+        fun isRetiredGitHubModelsUrl(baseUrl: String): Boolean {
+            val lower = baseUrl.trim().lowercase()
+            return lower.contains("models.inference.ai.azure.com") ||
+                lower.contains("models.github.ai")
+        }
+
         fun formatHttpError(code: Int, body: String): String {
             val apiMsg = try {
-                JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                val root = JSONObject(body)
+                root.optJSONObject("error")?.optString("message").orEmpty()
+                    .ifBlank { root.optString("message").orEmpty() }
             } catch (_: Throwable) {
                 ""
             }
             return when (code) {
                 401 -> "API anahtarı geçersiz veya yetkisiz (401). Lütfen anahtarı kontrol edin."
                 403 -> "Erişim reddedildi (403). ${apiMsg.ifBlank { "Anahtar yetkilerini kontrol edin." }}"
-                404 -> "Model veya uç nokta bulunamadı (404). ${apiMsg.ifBlank { "Seçili model ID'sini değiştirin." }}"
+                404 -> "Model veya uç nokta bulunamadı (404). ${apiMsg.ifBlank { "Seçili model ID'sini veya API adresini kontrol edin." }}"
+                410 -> "Bu API servisi artık kullanımdan kaldırılmış (410 Gone). ${apiMsg.ifBlank { "Lütfen başka bir ücretsiz sağlayıcı seçin." }}"
                 429 -> "Ücretsiz kota / hız limiti doldu (429). Başka bir API anahtarına veya yerel modele geçebilirsiniz."
                 else -> "API hatası (HTTP $code): ${apiMsg.ifBlank { body.take(160) }}"
             }
