@@ -91,6 +91,8 @@ import com.localgem.app.ui.components.GeminiSparkle
 import com.localgem.app.ui.components.MarkdownMessageText
 import com.localgem.app.ui.components.ThinkingAccordion
 import com.localgem.app.ui.components.splitThinkTags
+import com.localgem.app.ui.i18n.LocalStrings
+import com.localgem.app.ui.i18n.localizedShort
 import com.localgem.app.ui.theme.GeminiColors
 import com.localgem.app.web.WebAccessMode
 import com.localgem.app.web.WebResearchEngine
@@ -109,6 +111,7 @@ fun ChatScreen(
     loadedModelPath: String?,
     webAccessMode: WebAccessMode,
     onCycleWebMode: () -> Unit,
+    onToggleQuickLanguage: () -> Unit,
     onSendMessage: (String) -> Unit,
     onStopGeneration: () -> Unit,
     onNewChat: () -> Unit,
@@ -118,6 +121,7 @@ fun ChatScreen(
     onNavigate: (AppScreen, Int?) -> Unit,
     onDismissBanner: () -> Unit
 ) {
+    val s = LocalStrings.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var showModelSheet by remember { mutableStateOf(false) }
@@ -179,7 +183,8 @@ fun ChatScreen(
                 onOpenSafety = {
                     onNavigate(AppScreen.SAFETY, null)
                     scope.launch { drawerState.close() }
-                }
+                },
+                onToggleQuickLanguage = onToggleQuickLanguage
             )
         }
     ) {
@@ -222,7 +227,7 @@ fun ChatScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Tamam",
+                            text = s.ok,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -271,7 +276,7 @@ fun ChatScreen(
                                 val profile = uiState.activeGeneratingProfile
                                 if (uiState.isLoadingModel) {
                                     LoadingModelCard(
-                                        statusText = uiState.statusTextTr ?: "Model hazırlanıyor...",
+                                        statusText = uiState.statusTextTr ?: s.preparingModel,
                                         routingBadge = uiState.activeRoutingBadge
                                     )
                                 } else {
@@ -299,7 +304,7 @@ fun ChatScreen(
                 onTextChange = { inputText = it },
                 isGenerating = uiState.isGenerating || uiState.isLoadingModel,
                 isAutoRouter = pinnedProfile == null,
-                activeLabel = pinnedProfile?.let { "${it.emoji} ${it.nickname}" } ?: "Otomatik",
+                activeLabel = pinnedProfile?.let { "${it.emoji} ${it.nickname}" } ?: s.autoLabel,
                 webAccessMode = webAccessMode,
                 onCycleWebMode = onCycleWebMode,
                 onOpenDream = { onNavigate(AppScreen.DREAM_STUDIO, null) },
@@ -353,6 +358,7 @@ private fun GeminiTopBar(
     onOpenModelPicker: () -> Unit,
     onOpenSafety: () -> Unit
 ) {
+    val s = LocalStrings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -362,7 +368,7 @@ private fun GeminiTopBar(
         IconButton(onClick = onOpenDrawer) {
             Icon(
                 imageVector = Icons.Rounded.Menu,
-                contentDescription = "Menü",
+                contentDescription = if (s.isEnglish) "Menu" else "Menü",
                 tint = MaterialTheme.colorScheme.onBackground
             )
         }
@@ -385,7 +391,7 @@ private fun GeminiTopBar(
                     GeminiSparkle(size = 16.dp)
                     Spacer(Modifier.width(7.dp))
                     Text(
-                        text = "Otomatik AI",
+                        text = s.autoAi,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
@@ -405,7 +411,7 @@ private fun GeminiTopBar(
                 Spacer(Modifier.width(4.dp))
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Model seç",
+                    contentDescription = s.aiSelectionTitle,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
@@ -454,12 +460,7 @@ private fun GeminiEmptyWelcome(
     onOpenFreeApis: () -> Unit,
     onOpenModelHub: () -> Unit
 ) {
-    val suggestions = listOf(
-        Pair("💻 Kod Yaz", "Python ile çok iş parçacıklı hızlı bir dosya tarayıcı yaz"),
-        Pair("🧠 Derin Analiz", "Android'de LMKD bellek yönetimini adım adım anlat"),
-        Pair("✨ Yaratıcı", "Siberpunk İstanbul'da geçen kısa bir gerilim hikayesi yaz"),
-        Pair("⚡ Hızlı Özet", "Kuantum bilgisayarlar ile klasik bilgisayarların farkını 3 maddede özetle")
-    )
+    val s = LocalStrings.current
 
     Column(
         modifier = Modifier
@@ -470,7 +471,7 @@ private fun GeminiEmptyWelcome(
         GeminiSparkle(size = 40.dp)
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "Merhaba",
+            text = s.greetingHello,
             style = TextStyle(
                 fontSize = 36.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -480,11 +481,11 @@ private fun GeminiEmptyWelcome(
         Spacer(Modifier.height(6.dp))
         Text(
             text = if (installedProfiles.isEmpty()) {
-                "Ücretsiz API ekle veya yerel sansürsüz model indir"
+                s.emptySubtitleNoModels
             } else if (pinnedProfile != null) {
-                "${pinnedProfile.emoji} ${pinnedProfile.nickname} ile sohbete hazırsın"
+                String.format(s.emptySubtitlePinnedFormat, pinnedProfile.emoji, pinnedProfile.nickname)
             } else {
-                "Sorunu yaz — Otomatik Yönlendirici en uygun AI'yi seçsin"
+                s.emptySubtitleAuto
             },
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -512,13 +513,13 @@ private fun GeminiEmptyWelcome(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Ücretsiz API Anahtarı Ekle (Anında Başla)",
+                                text = s.ctaAddFreeApiTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "Gemini, Groq, OpenRouter (:free), Cerebras — 0 MB RAM",
+                                text = s.ctaAddFreeApiSub,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                             )
@@ -545,13 +546,13 @@ private fun GeminiEmptyWelcome(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Yerel Sansürsüz Model İndir (Offline)",
+                                text = s.ctaDownloadLocalTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Mi 13 Pro 12 GB RAM uyumlu hazır GGUF linkleri",
+                                text = s.ctaDownloadLocalSub,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -563,7 +564,7 @@ private fun GeminiEmptyWelcome(
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(suggestions) { (title, prompt) ->
+                items(s.suggestions) { (title, prompt) ->
                     Column(
                         modifier = Modifier
                             .width(180.dp)
@@ -627,6 +628,7 @@ private fun AssistantMessageView(
     tokensPerSec: Float?,
     isStreaming: Boolean
 ) {
+    val s = LocalStrings.current
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
@@ -676,7 +678,7 @@ private fun AssistantMessageView(
             MarkdownMessageText(markdown = content)
         } else if (isStreaming && thinkingText.isNullOrBlank()) {
             Text(
-                text = "Yanıt oluşturuluyor...",
+                text = s.generatingReply,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -745,14 +747,14 @@ private fun AssistantMessageView(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Yanıtı kopyala",
+                        contentDescription = if (s.isEnglish) "Copy reply" else "Yanıtı kopyala",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                 }
                 if (tokensPerSec != null && tokensPerSec > 0.1f) {
                     Text(
-                        text = String.format("%.1f tok/sn", tokensPerSec),
+                        text = String.format(s.tokPerSecFormat, tokensPerSec),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -805,6 +807,7 @@ private fun GeminiComposerBar(
     onSend: () -> Unit,
     onStop: () -> Unit
 ) {
+    val s = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -834,7 +837,7 @@ private fun GeminiComposerBar(
                 decorationBox = { inner ->
                     if (text.isEmpty()) {
                         Text(
-                            text = "LocalGem'e sor, link yapıştır veya /ciz yaz...",
+                            text = s.composerPlaceholder,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -875,7 +878,7 @@ private fun GeminiComposerBar(
                     )
                 }
 
-                // Live Internet Access Toggle Pill (Oto / Açık / Kapalı)
+                // Live Internet Access Toggle Pill (Auto / On / Off)
                 val webTint = when (webAccessMode) {
                     WebAccessMode.ALWAYS -> GeminiColors.SafeGreen
                     WebAccessMode.AUTO -> GeminiColors.SparkleBlue
@@ -897,13 +900,13 @@ private fun GeminiComposerBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Language,
-                        contentDescription = "İnternet erişimi",
+                        contentDescription = if (s.isEnglish) "Web access" else "İnternet erişimi",
                         tint = webTint,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = webAccessMode.shortTr,
+                        text = webAccessMode.localizedShort(s),
                         style = MaterialTheme.typography.labelMedium,
                         color = webTint
                     )
@@ -921,7 +924,7 @@ private fun GeminiComposerBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Palette,
-                        contentDescription = "Görsel Stüdyo",
+                        contentDescription = s.dreamStudioNav,
                         tint = GeminiColors.SparklePurple,
                         modifier = Modifier.size(15.dp)
                     )
@@ -939,7 +942,7 @@ private fun GeminiComposerBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Stop,
-                            contentDescription = "Durdur",
+                            contentDescription = s.stop,
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
@@ -959,7 +962,7 @@ private fun GeminiComposerBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ArrowUpward,
-                            contentDescription = "Gönder",
+                            contentDescription = s.send,
                             tint = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -979,6 +982,7 @@ private fun ModelSwitcherBottomSheet(
     onOpenFreeApis: () -> Unit,
     onOpenModelHub: () -> Unit
 ) {
+    val s = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -987,7 +991,7 @@ private fun ModelSwitcherBottomSheet(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Yapay Zeka Seçimi",
+            text = s.aiSelectionTitle,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )
@@ -1010,12 +1014,12 @@ private fun ModelSwitcherBottomSheet(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Otomatik Yönlendirme (Önerilen)",
+                    text = s.autoRouterOptionTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Soruya göre (Kod, Mantık, Yaratıcı, Hızlı) en uygun API veya Yerel AI'yi seçer",
+                    text = s.autoRouterOptionSub,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1105,7 +1109,7 @@ private fun ModelSwitcherBottomSheet(
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "API Ekle / Seç",
+                        text = s.sheetAddApiBtn,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -1125,7 +1129,7 @@ private fun ModelSwitcherBottomSheet(
                     Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Modeller & Lakap",
+                        text = s.sheetModelsNickBtn,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -1147,8 +1151,10 @@ private fun GeminiDrawerContent(
     onOpenModels: () -> Unit,
     onOpenApis: () -> Unit,
     onOpenDream: () -> Unit,
-    onOpenSafety: () -> Unit
+    onOpenSafety: () -> Unit,
+    onToggleQuickLanguage: () -> Unit
 ) {
+    val s = LocalStrings.current
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.surface,
         drawerContentColor = MaterialTheme.colorScheme.onSurface,
@@ -1177,7 +1183,7 @@ private fun GeminiDrawerContent(
             Spacer(Modifier.height(12.dp))
 
             NavigationDrawerItem(
-                label = { Text("Yeni sohbet", fontWeight = FontWeight.Medium) },
+                label = { Text(s.newChat, fontWeight = FontWeight.Medium) },
                 icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                 selected = false,
                 onClick = onNewChat,
@@ -1189,21 +1195,21 @@ private fun GeminiDrawerContent(
             Spacer(Modifier.height(8.dp))
 
             NavigationDrawerItem(
-                label = { Text("Görsel Stüdyo (Dream ✨)") },
+                label = { Text(s.dreamStudioNav) },
                 icon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
                 selected = false,
                 onClick = onOpenDream
             )
 
             NavigationDrawerItem(
-                label = { Text("Ücretsiz API Anahtarları") },
+                label = { Text(s.freeApiKeysNav) },
                 icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
                 selected = false,
                 onClick = onOpenApis
             )
 
             NavigationDrawerItem(
-                label = { Text("Modeller & Lakaplar ($installedCount)") },
+                label = { Text(String.format(s.modelsAndNicknamesFormat, installedCount)) },
                 icon = { Icon(Icons.Rounded.Hub, contentDescription = null) },
                 selected = false,
                 onClick = onOpenModels
@@ -1211,11 +1217,12 @@ private fun GeminiDrawerContent(
 
             NavigationDrawerItem(
                 label = {
+                    val freeWord = if (s.isEnglish) "free" else "boş"
                     val sub = telemetry?.let {
-                        "${String.format("%.1f GB boş", it.availableRamMb / 1024f)} · ${it.batteryTempC.toInt()}°C"
-                    } ?: "RAM & Isı Koruması"
+                        "${String.format("%.1f GB %s", it.availableRamMb / 1024f, freeWord)} · ${it.batteryTempC.toInt()}°C"
+                    } ?: s.safetyPanelDefaultSub
                     Column {
-                        Text("Mi 13 Pro Koruma Paneli")
+                        Text(s.safetyPanelNav)
                         Text(
                             text = sub,
                             style = MaterialTheme.typography.labelSmall,
@@ -1228,12 +1235,19 @@ private fun GeminiDrawerContent(
                 onClick = onOpenSafety
             )
 
+            NavigationDrawerItem(
+                label = { Text(s.languageLabel) },
+                icon = { Icon(Icons.Rounded.Language, contentDescription = null) },
+                selected = false,
+                onClick = onToggleQuickLanguage
+            )
+
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             Spacer(Modifier.height(10.dp))
 
             Text(
-                text = "Son Sohbetler",
+                text = s.recentChats,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1270,7 +1284,7 @@ private fun GeminiDrawerContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Sohbeti sil",
+                                contentDescription = s.delete,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )

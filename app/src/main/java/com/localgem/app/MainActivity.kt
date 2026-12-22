@@ -77,7 +77,10 @@ class MainActivity : ComponentActivity() {
                 viewModel.navigateTo(AppScreen.CHAT)
             }
 
-            LocalGemTheme(darkTheme = settings.darkTheme) {
+            LocalGemTheme(
+                darkTheme = settings.darkTheme,
+                appLanguage = settings.appLanguage
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
@@ -93,6 +96,7 @@ class MainActivity : ComponentActivity() {
                             loadedModelPath = engineState.loadedModelPath,
                             webAccessMode = settings.webAccessMode,
                             onCycleWebMode = viewModel::cycleWebAccessMode,
+                            onToggleQuickLanguage = viewModel::toggleQuickLanguage,
                             onSendMessage = viewModel::sendMessage,
                             onStopGeneration = viewModel::stopGeneration,
                             onNewChat = viewModel::startNewChat,
@@ -151,6 +155,7 @@ class MainActivity : ComponentActivity() {
                             tempRootStatus = uiState.tempRootStatus,
                             engineState = engineState,
                             onBack = { viewModel.navigateTo(AppScreen.CHAT) },
+                            onLanguageChange = viewModel::setAppLanguage,
                             onReserveChange = viewModel::setSystemReserveMb,
                             onThreadsChange = viewModel::setMaxThreads,
                             onThermalCapChange = viewModel::setThermalCapC,

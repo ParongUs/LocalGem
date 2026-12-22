@@ -10,3 +10,5 @@ build/
 *.apk
 llama.cpp/
 stable-diffusion.cpp/
+.kotlin/
+

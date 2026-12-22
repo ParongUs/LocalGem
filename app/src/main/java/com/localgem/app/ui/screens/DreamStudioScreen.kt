@@ -83,6 +83,8 @@ import com.localgem.app.models.DownloadTaskState
 import com.localgem.app.ui.DreamBackend
 import com.localgem.app.ui.DreamUiState
 import com.localgem.app.ui.components.GeminiSparkle
+import com.localgem.app.ui.i18n.LocalStrings
+import com.localgem.app.ui.i18n.localizedLabel
 import com.localgem.app.ui.theme.GeminiColors
 import java.io.File
 
@@ -113,6 +115,7 @@ fun DreamStudioScreen(
     onSaveToGallery: (File) -> Unit,
     onDeleteImage: (File) -> Unit
 ) {
+    val s = LocalStrings.current
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var prompt by remember { mutableStateOf(dreamState.lastPrompt) }
@@ -124,13 +127,24 @@ fun DreamStudioScreen(
     var seedText by remember { mutableStateOf("-1") }
     var viewingImage by remember { mutableStateOf<File?>(null) }
 
-    val resolutions = listOf(
+    val resolutions = if (s.isEnglish) listOf(
+        Triple("512×512 (1:1)", 512, 512),
+        Triple("512×768 (Portrait)", 512, 768),
+        Triple("768×512 (Landscape)", 768, 512),
+        Triple("384×512 (Fast)", 384, 512)
+    ) else listOf(
         Triple("512×512 (1:1)", 512, 512),
         Triple("512×768 (Dikey)", 512, 768),
         Triple("768×512 (Yatay)", 768, 512),
         Triple("384×512 (Hızlı)", 384, 512)
     )
-    val styleChips = listOf(
+    val styleChips = if (s.isEnglish) listOf(
+        "Photorealistic" to ", photorealistic, 8k uhd, sharp focus, natural lighting",
+        "Anime" to ", anime illustration, studio quality, vibrant colors, crisp lineart",
+        "Cyberpunk" to ", cyberpunk neon city, rain reflections, dramatic lighting, futuristic",
+        "Cinematic" to ", cinematic film still, depth of field, moody atmospheric lighting",
+        "3D Render" to ", octane render, unreal engine 5, intricate details, volumetric light"
+    ) else listOf(
         "Fotogerçekçi" to ", photorealistic, 8k uhd, sharp focus, natural lighting",
         "Anime" to ", anime illustration, studio quality, vibrant colors, crisp lineart",
         "Siberpunk" to ", cyberpunk neon city, rain reflections, dramatic lighting, futuristic",
@@ -169,7 +183,7 @@ fun DreamStudioScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Geri",
+                    contentDescription = s.back,
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }
@@ -183,7 +197,7 @@ fun DreamStudioScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Yerel Offline Stable Diffusion + Ücretsiz Bulut FLUX",
+                    text = s.dreamSubtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -209,7 +223,7 @@ fun DreamStudioScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("Tamam", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(s.ok, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
 
@@ -218,9 +232,9 @@ fun DreamStudioScreen(
             containerColor = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground
         ) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("✨ Oluştur") })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("🖼️ Galeri (${dreamState.savedImages.size})") })
-            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("📦 SD Modeller") })
+            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(s.dreamTabCreate) })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(String.format(s.dreamTabGalleryFormat, dreamState.savedImages.size)) })
+            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(s.dreamTabSdModels) })
         }
 
         when (selectedTab) {
@@ -260,7 +274,7 @@ fun DreamStudioScreen(
                             if (bitmap != null) {
                                 Image(
                                     bitmap = bitmap.asImageBitmap(),
-                                    contentDescription = "Üretilen görsel",
+                                    contentDescription = if (s.isEnglish) "Generated image" else "Üretilen görsel",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -274,7 +288,7 @@ fun DreamStudioScreen(
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        text = "Hayal ettiğin sahneyi yaz, çizelim ✨",
+                                        text = s.dreamEmptyCanvas,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -291,7 +305,7 @@ fun DreamStudioScreen(
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
-                                            text = dreamState.statusTextTr ?: "Çiziliyor...",
+                                            text = dreamState.statusTextTr ?: if (s.isEnglish) "Generating..." else "Çiziliyor...",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = Color.White
                                         )
@@ -323,13 +337,13 @@ fun DreamStudioScreen(
                                     ) {
                                         Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(17.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Galeriye Kaydet")
+                                        Text(s.saveToGalleryBtn)
                                     }
                                     OutlinedButton(
                                         onClick = { viewingImage = currentFile },
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
-                                        Text("Tam Ekran")
+                                        Text(s.fullScreenBtn)
                                     }
                                 }
                             }
@@ -338,14 +352,14 @@ fun DreamStudioScreen(
 
                     // Backend Mode Selector (Local Offline SD.cpp vs Free Cloud FLUX/Turbo)
                     item {
-                        Text("Çizim Motoru", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text(s.drawingEngineLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             DreamBackend.entries.forEach { b ->
                                 FilterChip(
                                     selected = dreamState.selectedBackend == b,
                                     onClick = { onSelectBackend(b) },
-                                    label = { Text(b.labelTr) }
+                                    label = { Text(b.localizedLabel(s)) }
                                 )
                             }
                         }
@@ -365,17 +379,17 @@ fun DreamStudioScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Yerel SD modeli henüz indirilmemiş", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                                        Text(s.noLocalSdTitle, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
                                         Text(
-                                            text = "SD Modeller sekmesinden SD-Turbo (2.19 GB) indirin veya şimdilik Bulut FLUX seçin.",
+                                            text = s.noLocalSdSub,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    TextButton(onClick = { selectedTab = 2 }) { Text("İndir") }
+                                    TextButton(onClick = { selectedTab = 2 }) { Text(s.download) }
                                 }
                             } else {
-                                Text("Yerel SD Modeli", style = MaterialTheme.typography.labelMedium)
+                                Text(s.localSdModelLabel, style = MaterialTheme.typography.labelMedium)
                                 Spacer(Modifier.height(4.dp))
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     dreamState.localSdModels.forEach { file ->
@@ -404,7 +418,7 @@ fun DreamStudioScreen(
                         OutlinedTextField(
                             value = prompt,
                             onValueChange = { prompt = it },
-                            label = { Text("İstem (Ne çizilsin? İngilizce en iyi sonucu verir)") },
+                            label = { Text(s.promptFieldLabel) },
                             placeholder = { Text("A cyberpunk samurai standing in rainy neon Istanbul, 8k...") },
                             minLines = 3,
                             maxLines = 5,
@@ -428,7 +442,7 @@ fun DreamStudioScreen(
                             OutlinedTextField(
                                 value = negativePrompt,
                                 onValueChange = { negativePrompt = it },
-                                label = { Text("Negatif İstem (İstenmeyenler)") },
+                                label = { Text(s.negativePromptLabel) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -446,7 +460,7 @@ fun DreamStudioScreen(
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Çözünürlük", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text(s.resolutionLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 resolutions.forEachIndexed { idx, (label, _, _) ->
                                     FilterChip(
@@ -458,13 +472,13 @@ fun DreamStudioScreen(
                             }
 
                             if (dreamState.selectedBackend == DreamBackend.LOCAL_SD) {
-                                Text("Adım Sayısı (Steps — Turbo: 2-4, SD1.5: 16-20): $steps", style = MaterialTheme.typography.labelMedium)
+                                Text(String.format(s.stepsLabelFormat, steps), style = MaterialTheme.typography.labelMedium)
                                 Slider(
                                     value = steps.toFloat(),
                                     onValueChange = { steps = it.toInt() },
                                     valueRange = 1f..30f
                                 )
-                                Text("CFG Ölçeği (Turbo: 1.0, SD1.5: 7.0): ${String.format("%.1f", cfgScale)}", style = MaterialTheme.typography.labelMedium)
+                                Text(String.format(s.cfgLabelFormat, cfgScale), style = MaterialTheme.typography.labelMedium)
                                 Slider(
                                     value = cfgScale,
                                     onValueChange = { cfgScale = it },
@@ -472,11 +486,11 @@ fun DreamStudioScreen(
                                 )
                                 Text("Sampler", style = MaterialTheme.typography.labelMedium)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    samplers.forEach { s ->
+                                    samplers.forEach { sm ->
                                         FilterChip(
-                                            selected = sampler == s,
-                                            onClick = { sampler = s },
-                                            label = { Text(s, style = MaterialTheme.typography.labelSmall) }
+                                            selected = sampler == sm,
+                                            onClick = { sampler = sm },
+                                            label = { Text(sm, style = MaterialTheme.typography.labelSmall) }
                                         )
                                     }
                                 }
@@ -485,7 +499,7 @@ fun DreamStudioScreen(
                             OutlinedTextField(
                                 value = seedText,
                                 onValueChange = { seedText = it.filter { ch -> ch.isDigit() || ch == '-' } },
-                                label = { Text("Tohum / Seed (-1 = Rastgele)") },
+                                label = { Text(s.seedFieldLabel) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -506,7 +520,7 @@ fun DreamStudioScreen(
                             ) {
                                 Icon(Icons.Rounded.Stop, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Üretimi Durdur", fontWeight = FontWeight.SemiBold)
+                                Text(s.stopGenBtn, fontWeight = FontWeight.SemiBold)
                             }
                         } else {
                             Button(
@@ -522,7 +536,7 @@ fun DreamStudioScreen(
                             ) {
                                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Görsel Oluştur ✨", fontWeight = FontWeight.SemiBold)
+                                Text(s.generateImageBtn, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -534,7 +548,7 @@ fun DreamStudioScreen(
                 if (dreamState.savedImages.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Henüz oluşturulan görsel yok ✨",
+                            text = s.noGalleryImages,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -590,7 +604,7 @@ fun DreamStudioScreen(
                         ) {
                             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Telefondan SD Modeli Ekle (.gguf / .safetensors / .ckpt)")
+                            Text(s.importSdModelBtn)
                         }
                     }
 
@@ -639,7 +653,7 @@ fun DreamStudioScreen(
                 }) {
                     Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Galeriye Kaydet")
+                    Text(s.saveToGalleryBtn)
                 }
             },
             dismissButton = {
@@ -648,9 +662,9 @@ fun DreamStudioScreen(
                         onDeleteImage(file)
                         viewingImage = null
                     }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Sil", tint = GeminiColors.DangerRed)
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = s.delete, tint = GeminiColors.DangerRed)
                     }
-                    TextButton(onClick = { viewingImage = null }) { Text("Kapat") }
+                    TextButton(onClick = { viewingImage = null }) { Text(s.close) }
                 }
             }
         )
@@ -665,6 +679,7 @@ private fun SdCatalogCard(
     onDownload: () -> Unit,
     onPause: () -> Unit
 ) {
+    val s = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -683,8 +698,9 @@ private fun SdCatalogCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
+                val stepUnit = if (s.isEnglish) "steps" else "adım"
                 Text(
-                    text = "${model.quantLabel} · ${model.sizeGbFormatted()} · ${model.defaultSteps} adım · CFG ${model.defaultCfg}",
+                    text = "${model.quantLabel} · ${model.sizeGbFormatted()} · ${model.defaultSteps} $stepUnit · CFG ${model.defaultCfg}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -710,7 +726,7 @@ private fun SdCatalogCard(
                 val totGb = String.format("%.2f", downloadState.totalBytes / 1e9)
                 val speed = String.format("%.1f MB/s", downloadState.speedBytesPerSec / 1e6)
                 Text(
-                    text = if (status == DownloadStatus.DOWNLOADING) "$dlGb / $totGb GB · $speed" else "Duraklatıldı ($dlGb / $totGb GB)",
+                    text = if (status == DownloadStatus.DOWNLOADING) "$dlGb / $totGb GB · $speed" else "${if (s.isEnglish) "Paused" else "Duraklatıldı"} ($dlGb / $totGb GB)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -719,13 +735,13 @@ private fun SdCatalogCard(
                     OutlinedButton(onClick = onPause) {
                         Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Duraklat")
+                        Text(s.pause)
                     }
                 } else {
                     Button(onClick = onDownload) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Devam Et")
+                        Text(s.resume)
                     }
                 }
             }
@@ -736,7 +752,7 @@ private fun SdCatalogCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (isInstalled) {
                     Text(
-                        text = "✓ İndirildi · Çevrimdışı Hazır",
+                        text = s.offlineReady,
                         style = MaterialTheme.typography.labelMedium,
                         color = GeminiColors.SafeGreen,
                         fontWeight = FontWeight.SemiBold
@@ -745,7 +761,7 @@ private fun SdCatalogCard(
                     Button(onClick = onDownload, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Arkaplanda İndir (${model.sizeGbFormatted()})")
+                        Text(String.format(s.bgDownloadFormat, model.sizeGbFormatted()))
                     }
                 }
             }

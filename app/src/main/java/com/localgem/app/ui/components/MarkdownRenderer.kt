@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.localgem.app.ui.i18n.LocalStrings
 
 private sealed interface MdBlock {
     data class Paragraph(val text: String) : MdBlock
@@ -62,6 +63,7 @@ fun ThinkingAccordion(
     modifier: Modifier = Modifier
 ) {
     if (thinkingText.isBlank()) return
+    val s = LocalStrings.current
     var expanded by remember { mutableStateOf(false) }
 
     Column(
@@ -86,7 +88,7 @@ fun ThinkingAccordion(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = if (isStreaming) "Düşünüyor..." else "Düşünme sürecini göster",
+                text = if (isStreaming) s.thinkingNow else s.showThinking,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
@@ -123,6 +125,7 @@ fun MarkdownMessageText(
     markdown: String,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalStrings.current
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
     val clipboard = LocalClipboardManager.current
 
@@ -149,7 +152,7 @@ fun MarkdownMessageText(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = block.language.ifBlank { "kod" },
+                                    text = block.language.ifBlank { if (s.isEnglish) "code" else "kod" },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFF9AA0A6),
                                     modifier = Modifier.weight(1f)
@@ -160,7 +163,7 @@ fun MarkdownMessageText(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = "Kodu kopyala",
+                                        contentDescription = if (s.isEnglish) "Copy code" else "Kodu kopyala",
                                         tint = Color(0xFF9AA0A6),
                                         modifier = Modifier.size(15.dp)
                                     )

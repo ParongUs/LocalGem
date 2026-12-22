@@ -268,6 +268,28 @@ class LocalGemCoreTest {
         }
     }
 
+    @Test
+    fun appStrings_supportsInstantTurkishAndEnglishSwitchingAndPromptPresets() {
+        assertFalse(com.localgem.app.ui.i18n.AppLanguage.TR.resolveIsEnglish())
+        assertTrue(com.localgem.app.ui.i18n.AppLanguage.EN.resolveIsEnglish())
+
+        val en = com.localgem.app.ui.i18n.stringsFor(com.localgem.app.ui.i18n.AppLanguage.EN)
+        val tr = com.localgem.app.ui.i18n.stringsFor(com.localgem.app.ui.i18n.AppLanguage.TR)
+
+        assertTrue(en.isEnglish)
+        assertFalse(tr.isEnglish)
+        assertEquals("Hello", en.greetingHello)
+        assertEquals("Merhaba", tr.greetingHello)
+        assertEquals("Auto AI", en.autoAi)
+        assertEquals("Otomatik AI", tr.autoAi)
+        assertTrue(en.promptPresets.size >= 4)
+        assertTrue(tr.promptPresets.size >= 4)
+        en.promptPresets.forEach { preset ->
+            assertTrue(preset.label.isNotBlank())
+            assertTrue(preset.prompt.length >= 40)
+        }
+    }
+
     private fun fakeProfile(
         id: String,
         nickname: String,

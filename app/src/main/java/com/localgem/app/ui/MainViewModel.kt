@@ -924,10 +924,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoUnloadMinutes(min: Int) = viewModelScope.launch { settingsStore.updateAutoUnloadMinutes(min) }
     fun setTempRootGuards(enabled: Boolean) = viewModelScope.launch { settingsStore.updateTempRootGuards(enabled) }
     fun setDarkTheme(dark: Boolean) = viewModelScope.launch { settingsStore.updateDarkTheme(dark) }
+    fun setAppLanguage(language: com.localgem.app.ui.i18n.AppLanguage) = viewModelScope.launch {
+        settingsStore.updateAppLanguage(language)
+    }
+
+    fun toggleQuickLanguage() = viewModelScope.launch {
+        val currentlyEn = settings.value.appLanguage.resolveIsEnglish()
+        val next = if (currentlyEn) com.localgem.app.ui.i18n.AppLanguage.TR else com.localgem.app.ui.i18n.AppLanguage.EN
+        settingsStore.updateAppLanguage(next)
+    }
+
     fun cycleWebAccessMode() = viewModelScope.launch {
         val next = settings.value.webAccessMode.next()
         settingsStore.updateWebAccessMode(next)
-        _uiState.update { it.copy(bannerMessageTr = "İnternet erişimi: ${next.labelTr}") }
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        val s = com.localgem.app.ui.i18n.stringsFor(settings.value.appLanguage)
+        val label = when (next) {
+            WebAccessMode.AUTO -> s.webAutoLabel
+            WebAccessMode.ALWAYS -> s.webAlwaysLabel
+            WebAccessMode.OFF -> s.webOffLabel
+        }
+        _uiState.update {
+            it.copy(bannerMessageTr = if (isEn) "Web access: $label" else "İnternet erişimi: $label")
+        }
     }
 
     fun triggerManualCacheDrop() {

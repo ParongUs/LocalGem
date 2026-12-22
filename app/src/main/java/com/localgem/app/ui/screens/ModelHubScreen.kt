@@ -91,6 +91,9 @@ import com.localgem.app.models.DownloadTaskState
 import com.localgem.app.models.ModelCatalog
 import com.localgem.app.models.RamFitTier
 import com.localgem.app.models.RouteCategory
+import com.localgem.app.ui.i18n.LocalStrings
+import com.localgem.app.ui.i18n.localizedLabel
+import com.localgem.app.ui.i18n.localizedShort
 import com.localgem.app.ui.theme.GeminiColors
 import java.io.File
 
@@ -120,6 +123,7 @@ fun ModelHubScreen(
     onDeleteProfile: (AiProfileEntity, Boolean) -> Unit,
     onUnloadModel: () -> Unit
 ) {
+    val s = LocalStrings.current
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     LaunchedEffect(initialTab) {
@@ -140,7 +144,7 @@ fun ModelHubScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            var fileName = "yerel_model.gguf"
+            var fileName = "local_model.gguf"
             context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (nameIndex >= 0 && cursor.moveToFirst()) {
@@ -168,19 +172,19 @@ fun ModelHubScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Geri",
+                    contentDescription = s.back,
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Model & API Merkezi",
+                    text = s.hubTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Ücretsiz Bulut API'ler + Yerel Sansürsüz GGUF'lar",
+                    text = s.hubSubtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -207,7 +211,7 @@ fun ModelHubScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Tamam",
+                    text = s.ok,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -222,17 +226,17 @@ fun ModelHubScreen(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("AI'larım (${installedProfiles.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                text = { Text(String.format(s.tabMyAisFormat, installedProfiles.size), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("API'ler (${apiProviders.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                text = { Text(String.format(s.tabApisFormat, apiProviders.size), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             )
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
-                text = { Text("Yerel GGUF", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                text = { Text(s.tabLocalGguf, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             )
         }
 
@@ -258,18 +262,18 @@ fun ModelHubScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text("Henüz ekli yapay zeka yok", fontWeight = FontWeight.SemiBold)
+                                    Text(s.noAisYetTitle, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = "Ücretsiz API anahtarı ekleyerek 0 MB RAM ile hemen kod yazdırabilir veya Yerel GGUF indirebilirsiniz.",
+                                        text = s.noAisYetSub,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(onClick = { selectedTab = 1 }) {
-                                            Text("Ücretsiz API Ekle")
+                                            Text(if (s.isEnglish) "Add Free API" else "Ücretsiz API Ekle")
                                         }
                                         OutlinedButton(onClick = { selectedTab = 2 }) {
-                                            Text("Yerel Model İndir")
+                                            Text(if (s.isEnglish) "Download Local" else "Yerel Model İndir")
                                         }
                                     }
                                 }
@@ -303,7 +307,7 @@ fun ModelHubScreen(
                     if (apiProviders.isNotEmpty()) {
                         item {
                             Text(
-                                text = "Kayıtlı API Anahtarlarım (${apiProviders.size})",
+                                text = String.format(s.savedApiKeysFormat, apiProviders.size),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -332,13 +336,13 @@ fun ModelHubScreen(
 
                     item {
                         Text(
-                            text = "Ücretsiz API Sağlayıcısı Ekle (Birden Fazla Eklenebilir)",
+                            text = s.addFreeApiHeader,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Kodlama ve sohbet için ücretsiz anahtarınızı ekleyin, canlı model listesinden istediğiniz modelleri seçip lakap verin.",
+                            text = s.addFreeApiSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -377,7 +381,7 @@ fun ModelHubScreen(
                             ) {
                                 Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Özel URL", maxLines = 1)
+                                Text(s.customUrlBtn, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = { filePicker.launch(arrayOf("*/*")) },
@@ -386,7 +390,7 @@ fun ModelHubScreen(
                             ) {
                                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(".gguf Ekle", maxLines = 1)
+                                Text(s.importGgufBtn, maxLines = 1)
                             }
                         }
                     }
@@ -514,6 +518,7 @@ private fun SavedApiProviderCard(
     onToggleEnabled: (Boolean) -> Unit,
     onDelete: () -> Unit
 ) {
+    val s = LocalStrings.current
     val preset = ApiProviderPresets.byId(provider.presetId)
     val cachedCount = provider.cachedModels().size
 
@@ -541,7 +546,11 @@ private fun SavedApiProviderCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Anahtar: ${provider.maskedKey()} · $linkedModelsCount aktif model",
+                    text = if (s.isEnglish) {
+                        "Key: ${provider.maskedKey()} · $linkedModelsCount active models"
+                    } else {
+                        "Anahtar: ${provider.maskedKey()} · $linkedModelsCount aktif model"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -553,7 +562,7 @@ private fun SavedApiProviderCard(
         }
 
         Text(
-            text = "${provider.baseUrl} ${if (cachedCount > 0) "· $cachedCount canlı model" else ""}",
+            text = "${provider.baseUrl} ${if (cachedCount > 0) "· $cachedCount ${if (s.isEnglish) "live models" else "canlı model"}" else ""}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -572,7 +581,7 @@ private fun SavedApiProviderCard(
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Model Seç", maxLines = 1)
+                Text(s.pickModelsBtn, maxLines = 1)
             }
             OutlinedButton(
                 onClick = onRefreshModels,
@@ -583,14 +592,14 @@ private fun SavedApiProviderCard(
                 if (isFetching) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Modelleri getir", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Refresh, contentDescription = if (s.isEnglish) "Refresh models" else "Modelleri getir", modifier = Modifier.size(18.dp))
                 }
             }
             IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.Edit, contentDescription = "Düzenle", modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Edit, contentDescription = s.edit, modifier = Modifier.size(18.dp))
             }
             IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Sil", tint = GeminiColors.DangerRed, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = s.delete, tint = GeminiColors.DangerRed, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -602,6 +611,7 @@ private fun ApiPresetCard(
     onAddApi: () -> Unit,
     onOpenKeyUrl: (String) -> Unit
 ) {
+    val s = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -656,7 +666,7 @@ private fun ApiPresetCard(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Ücretsiz Key Al", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    Text(s.getFreeKeyBtn, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                 }
             }
             Button(
@@ -667,7 +677,7 @@ private fun ApiPresetCard(
             ) {
                 Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("API Anahtarı Gir", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                Text(s.enterApiKeyBtn, maxLines = 1, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -680,6 +690,7 @@ private fun ApiProviderEditorDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, String) -> Unit
 ) {
+    val s = LocalStrings.current
     var name by remember { mutableStateOf(existing?.displayName ?: preset.name) }
     var baseUrl by remember { mutableStateOf(existing?.baseUrl ?: preset.baseUrl) }
     var apiKey by remember { mutableStateOf(existing?.apiKey ?: "") }
@@ -690,7 +701,7 @@ private fun ApiProviderEditorDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = { Text("${preset.emoji} ${if (existing == null) "API Anahtarı Ekle" else "API Düzenle"}") },
+        title = { Text("${preset.emoji} ${if (existing == null) s.apiDialogAddTitle else s.apiDialogEditTitle}") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -699,14 +710,14 @@ private fun ApiProviderEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Etiket (ör. Gemini Anahtarım, Groq #2)") },
+                    label = { Text(s.apiLabelField) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("API Anahtarı (${preset.keyHint})") },
+                    label = { Text("${if (s.isEnglish) "API Key" else "API Anahtarı"} (${preset.keyHint})") },
                     singleLine = true,
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
@@ -715,13 +726,13 @@ private fun ApiProviderEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Anahtarı göster", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    Text(s.showKeyLabel, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                     Switch(checked = showKey, onCheckedChange = { showKey = it })
                 }
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
-                    label = { Text("Base URL (OpenAI uyumlu)") },
+                    label = { Text(if (s.isEnglish) "Base URL (OpenAI compatible)" else "Base URL (OpenAI uyumlu)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -732,11 +743,11 @@ private fun ApiProviderEditorDialog(
                 enabled = apiKey.isNotBlank() && baseUrl.startsWith("http"),
                 onClick = { onSave(name, baseUrl, apiKey) }
             ) {
-                Text("Kaydet & Modelleri Getir")
+                Text(s.saveAndFetchBtn)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("İptal") }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         }
     )
 }
@@ -750,6 +761,7 @@ private fun ApiModelPickerDialog(
     onSelectModelId: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val s = LocalStrings.current
     val preset = ApiProviderPresets.byId(provider.presetId)
     var searchQuery by remember { mutableStateOf("") }
     var onlyFree by remember { mutableStateOf(preset.supportsFreeFilter) }
@@ -785,7 +797,7 @@ private fun ApiModelPickerDialog(
                     if (isFetching) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Yenile")
+                        Icon(Icons.Rounded.Refresh, contentDescription = if (s.isEnglish) "Refresh" else "Yenile")
                     }
                 }
             }
@@ -796,7 +808,7 @@ private fun ApiModelPickerDialog(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    placeholder = { Text("Model ara (coder, gemini, r1, llama...)") },
+                    placeholder = { Text(s.searchModelsHint) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -804,7 +816,7 @@ private fun ApiModelPickerDialog(
                     FilterChip(
                         selected = onlyFree,
                         onClick = { onlyFree = !onlyFree },
-                        label = { Text("Sadece Ücretsiz (:free) Modeller") }
+                        label = { Text(s.onlyFreeFilter) }
                     )
                 }
 
@@ -836,7 +848,11 @@ private fun ApiModelPickerDialog(
                                 )
                                 if (isRecommended || modelId.endsWith(":free")) {
                                     Text(
-                                        text = if (modelId.endsWith(":free")) "Ücretsiz (:free)" else "Önerilen Ücretsiz",
+                                        text = if (modelId.endsWith(":free")) {
+                                            if (s.isEnglish) "Free (:free)" else "Ücretsiz (:free)"
+                                        } else {
+                                            if (s.isEnglish) "Recommended Free" else "Önerilen Ücretsiz"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = GeminiColors.SafeGreen
                                     )
@@ -844,7 +860,11 @@ private fun ApiModelPickerDialog(
                             }
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (alreadyAdded) "✓ Eklendi" else "+ Seç",
+                                text = if (alreadyAdded) {
+                                    if (s.isEnglish) "✓ Added" else "✓ Eklendi"
+                                } else {
+                                    if (s.isEnglish) "+ Pick" else "+ Seç"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (alreadyAdded) GeminiColors.SafeGreen else MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
@@ -861,7 +881,7 @@ private fun ApiModelPickerDialog(
                     OutlinedTextField(
                         value = customModelId,
                         onValueChange = { customModelId = it },
-                        placeholder = { Text("Veya özel model ID yaz...") },
+                        placeholder = { Text(s.customModelIdHint) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -873,13 +893,13 @@ private fun ApiModelPickerDialog(
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
                     ) {
-                        Text("Ekle")
+                        Text(s.add)
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Kapat") }
+            TextButton(onClick = onDismiss) { Text(s.close) }
         }
     )
 }
@@ -892,6 +912,7 @@ private fun AddCloudModelNicknameDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String, String, Set<RouteCategory>) -> Unit
 ) {
+    val s = LocalStrings.current
     val preset = ApiProviderPresets.byId(provider.presetId)
     val presetModel = preset.recommendedModels.find { it.modelId == modelId }
 
@@ -915,9 +936,9 @@ private fun AddCloudModelNicknameDialog(
     var systemPrompt by remember {
         mutableStateOf(
             if (RouteCategory.CODE in categories) {
-                "Sen kıdemli bir yazılım mühendisisin. Temiz, eksiksiz ve doğrudan çalışan kodlar üret; Türkçe sorularda akıcı Türkçe açıkla."
+                s.promptPresets.first().prompt
             } else {
-                "Sen hızlı, zeki ve yardımsever bir yapay zeka asistanısın."
+                s.promptPresets.getOrNull(1)?.prompt ?: s.promptPresets.first().prompt
             }
         )
     }
@@ -927,7 +948,7 @@ private fun AddCloudModelNicknameDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = { Text("API Modeline Lakap Ver") },
+        title = { Text(s.cloudNicknameTitle) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -941,7 +962,7 @@ private fun AddCloudModelNicknameDialog(
                 OutlinedTextField(
                     value = nickname,
                     onValueChange = { nickname = it },
-                    label = { Text("AI Lakabı (ör. Kod Ustası, Gemini Pro)") },
+                    label = { Text(s.nicknameFieldLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -952,7 +973,7 @@ private fun AddCloudModelNicknameDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Otomatik Yönlendirme Alanları", style = MaterialTheme.typography.labelMedium)
+                Text(s.routingCategoriesLabel, style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RouteCategory.entries.forEach { cat ->
                         val active = cat in categories
@@ -961,16 +982,26 @@ private fun AddCloudModelNicknameDialog(
                             onClick = {
                                 categories = if (active && categories.size > 1) categories - cat else categories + cat
                             },
-                            label = { Text(cat.shortTr) }
+                            label = { Text(cat.localizedShort(s.isEnglish)) }
+                        )
+                    }
+                }
+                Text(s.promptPresetsLabel, style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    s.promptPresets.forEach { p ->
+                        FilterChip(
+                            selected = systemPrompt == p.prompt,
+                            onClick = { systemPrompt = p.prompt },
+                            label = { Text(p.label, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
                 OutlinedTextField(
                     value = systemPrompt,
                     onValueChange = { systemPrompt = it },
-                    label = { Text("Sistem İstemi (Kişilik / Kodlama Kuralları)") },
-                    minLines = 2,
-                    maxLines = 4,
+                    label = { Text(s.systemPromptLabel) },
+                    minLines = 3,
+                    maxLines = 5,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -980,11 +1011,11 @@ private fun AddCloudModelNicknameDialog(
                 enabled = nickname.isNotBlank(),
                 onClick = { onConfirm(nickname, emoji, systemPrompt, categories) }
             ) {
-                Text("AI'lara Ekle")
+                Text(s.addToAisBtn)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("İptal") }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         }
     )
 }
@@ -1000,6 +1031,7 @@ private fun InstalledProfileCard(
     onUnload: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val s = LocalStrings.current
     val isCloud = profile.isCloudApi()
     Column(
         modifier = Modifier
@@ -1045,13 +1077,13 @@ private fun InstalledProfileCard(
                         }
                     } else if (isLoaded) {
                         Text(
-                            text = "● RAM'de Aktif",
+                            text = s.activeInRam,
                             style = MaterialTheme.typography.labelSmall,
                             color = GeminiColors.SafeGreen
                         )
                     } else if (!fileExists) {
                         Text(
-                            text = "Dosya Eksik",
+                            text = s.missingFile,
                             style = MaterialTheme.typography.labelSmall,
                             color = GeminiColors.DangerRed
                         )
@@ -1083,7 +1115,7 @@ private fun InstalledProfileCard(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = cat.shortTr,
+                        text = cat.localizedShort(s.isEnglish),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1103,7 +1135,7 @@ private fun InstalledProfileCard(
             ) {
                 Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Lakap & Ayar", style = MaterialTheme.typography.labelMedium)
+                Text(s.editNicknameBtn, style = MaterialTheme.typography.labelMedium)
             }
             OutlinedButton(
                 onClick = onClone,
@@ -1113,17 +1145,17 @@ private fun InstalledProfileCard(
             ) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Yeni Lakap", style = MaterialTheme.typography.labelMedium)
+                Text(s.cloneNicknameBtn, style = MaterialTheme.typography.labelMedium)
             }
             if (isLoaded) {
                 TextButton(onClick = onUnload) {
-                    Text("Boşalt")
+                    Text(s.unloadBtn)
                 }
             } else {
                 IconButton(onClick = onDelete) {
                     Icon(
                         Icons.Rounded.DeleteOutline,
-                        contentDescription = "Sil",
+                        contentDescription = s.delete,
                         tint = GeminiColors.DangerRed
                     )
                 }
@@ -1141,6 +1173,7 @@ private fun CatalogModelCard(
     onDownload: () -> Unit,
     onPause: () -> Unit
 ) {
+    val s = LocalStrings.current
     val tierColor = when (model.ramFitTier) {
         RamFitTier.ULTRA_SAFE -> GeminiColors.SafeGreen
         RamFitTier.OPTIMAL_MI13PRO -> GeminiColors.SparkleBlue
@@ -1180,7 +1213,7 @@ private fun CatalogModelCard(
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             Text(
-                text = model.ramFitTier.labelTr,
+                text = model.ramFitTier.localizedLabel(s.isEnglish),
                 style = MaterialTheme.typography.labelSmall,
                 color = tierColor,
                 fontWeight = FontWeight.Medium
@@ -1201,7 +1234,7 @@ private fun CatalogModelCard(
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
-                    Text(cat.shortTr, style = MaterialTheme.typography.labelSmall)
+                    Text(cat.localizedShort(s.isEnglish), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -1227,7 +1260,7 @@ private fun CatalogModelCard(
                         text = if (status == DownloadStatus.DOWNLOADING) {
                             "$dlGb / $totGb GB · $speedMb"
                         } else {
-                            "Duraklatıldı ($dlGb / $totGb GB)"
+                            "${if (s.isEnglish) "Paused" else "Duraklatıldı"} ($dlGb / $totGb GB)"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1237,13 +1270,13 @@ private fun CatalogModelCard(
                         OutlinedButton(onClick = onPause, shape = RoundedCornerShape(10.dp)) {
                             Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Duraklat")
+                            Text(s.pause)
                         }
                     } else {
                         Button(onClick = onDownload, shape = RoundedCornerShape(10.dp)) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Devam Et")
+                            Text(s.resume)
                         }
                     }
                 }
@@ -1259,7 +1292,7 @@ private fun CatalogModelCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (isInstalled) {
                     Text(
-                        text = "✓ İndirildi ve Hazır",
+                        text = s.installedReady,
                         style = MaterialTheme.typography.labelMedium,
                         color = GeminiColors.SafeGreen,
                         fontWeight = FontWeight.SemiBold
@@ -1268,7 +1301,7 @@ private fun CatalogModelCard(
                     Button(onClick = onDownload, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("İndir (${model.fileSizeGbFormatted()})")
+                        Text("${s.download} (${model.fileSizeGbFormatted()})")
                     }
                 }
             }
@@ -1278,6 +1311,7 @@ private fun CatalogModelCard(
 
 @Composable
 private fun ActiveDownloadCard(task: DownloadTaskState, onPause: () -> Unit) {
+    val s = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1297,7 +1331,7 @@ private fun ActiveDownloadCard(task: DownloadTaskState, onPause: () -> Unit) {
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onPause) { Text("Durdur") }
+            TextButton(onClick = onPause) { Text(s.stop) }
         }
     }
 }
@@ -1309,6 +1343,7 @@ private fun EditNicknameDialog(
     onDismiss: () -> Unit,
     onSave: (AiProfileEntity) -> Unit
 ) {
+    val s = LocalStrings.current
     var nickname by remember { mutableStateOf(profile.nickname) }
     var emoji by remember { mutableStateOf(profile.emoji) }
     var remoteModelId by remember { mutableStateOf(profile.remoteModelId ?: "") }
@@ -1323,7 +1358,7 @@ private fun EditNicknameDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = { Text("AI Lakabı ve Kişilik Ayarı") },
+        title = { Text(s.nicknameDialogTitle) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1332,7 +1367,7 @@ private fun EditNicknameDialog(
                 OutlinedTextField(
                     value = nickname,
                     onValueChange = { nickname = it },
-                    label = { Text("Lakap (Ör: Kodçu, Bilge, Gemini Pro)") },
+                    label = { Text(s.nicknameFieldLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1345,7 +1380,7 @@ private fun EditNicknameDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Text("Emoji Seç", style = MaterialTheme.typography.labelMedium)
+                Text(s.emojiSelectLabel, style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     quickEmojis.forEach { e ->
                         Box(
@@ -1362,7 +1397,7 @@ private fun EditNicknameDialog(
                         }
                     }
                 }
-                Text("Otomatik Yönlendirme Uzmanlıkları", style = MaterialTheme.typography.labelMedium)
+                Text(s.routingCategoriesLabel, style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RouteCategory.entries.forEach { cat ->
                         val active = cat in selectedCategories
@@ -1375,20 +1410,30 @@ private fun EditNicknameDialog(
                                     selectedCategories + cat
                                 }
                             },
-                            label = { Text(cat.shortTr) }
+                            label = { Text(cat.localizedShort(s.isEnglish)) }
+                        )
+                    }
+                }
+                Text(s.promptPresetsLabel, style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    s.promptPresets.forEach { p ->
+                        FilterChip(
+                            selected = systemPrompt == p.prompt,
+                            onClick = { systemPrompt = p.prompt },
+                            label = { Text(p.label, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
                 OutlinedTextField(
                     value = systemPrompt,
                     onValueChange = { systemPrompt = it },
-                    label = { Text("Sistem İstemi (Kişilik / Kurallar)") },
+                    label = { Text(s.systemPromptLabel) },
                     minLines = 3,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = "Yaratıcılık (Temperature): ${String.format("%.2f", temperature)}",
+                    text = String.format(s.temperatureLabelFormat, temperature),
                     style = MaterialTheme.typography.labelMedium
                 )
                 Slider(
@@ -1411,11 +1456,11 @@ private fun EditNicknameDialog(
                     )
                 )
             }) {
-                Text("Kaydet")
+                Text(s.save)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("İptal") }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         }
     )
 }
@@ -1427,6 +1472,7 @@ private fun ClonePersonaDialog(
     onDismiss: () -> Unit,
     onCreate: (String, String, String, Set<RouteCategory>) -> Unit
 ) {
+    val s = LocalStrings.current
     var nickname by remember { mutableStateOf("") }
     var emoji by remember { mutableStateOf("🦊") }
     var systemPrompt by remember { mutableStateOf(source.systemPrompt) }
@@ -1437,21 +1483,21 @@ private fun ClonePersonaDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = { Text("Aynı Modelden Yeni Lakap Oluştur") },
+        title = { Text(s.cloneDialogTitle) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "${source.baseModelName} altyapısını paylaşır — ek depolama kullanmaz!",
+                    text = String.format(s.cloneDialogSubFormat, source.baseModelName),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = nickname,
                     onValueChange = { nickname = it },
-                    label = { Text("Yeni Lakap (Ör: Python Ustası, Felsefeci)") },
+                    label = { Text(s.nicknameFieldLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1470,14 +1516,24 @@ private fun ClonePersonaDialog(
                             onClick = {
                                 categories = if (active && categories.size > 1) categories - cat else categories + cat
                             },
-                            label = { Text(cat.shortTr) }
+                            label = { Text(cat.localizedShort(s.isEnglish)) }
+                        )
+                    }
+                }
+                Text(s.promptPresetsLabel, style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    s.promptPresets.forEach { p ->
+                        FilterChip(
+                            selected = systemPrompt == p.prompt,
+                            onClick = { systemPrompt = p.prompt },
+                            label = { Text(p.label, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
                 OutlinedTextField(
                     value = systemPrompt,
                     onValueChange = { systemPrompt = it },
-                    label = { Text("Bu Lakabın Kişilik İstemi") },
+                    label = { Text(s.systemPromptLabel) },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1488,11 +1544,11 @@ private fun ClonePersonaDialog(
                 enabled = nickname.isNotBlank(),
                 onClick = { onCreate(nickname, emoji, systemPrompt, categories) }
             ) {
-                Text("Oluştur")
+                Text(s.createBtn)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("İptal") }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         }
     )
 }
@@ -1503,6 +1559,7 @@ private fun CustomUrlDialog(
     onDismiss: () -> Unit,
     onDownload: (String, String, String, Set<RouteCategory>) -> Unit
 ) {
+    val s = LocalStrings.current
     var url by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf("") }
     var emoji by remember { mutableStateOf("🤖") }
@@ -1513,20 +1570,20 @@ private fun CustomUrlDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = { Text("Özel GGUF Linki İndir") },
+        title = { Text(if (s.isEnglish) "Download Custom GGUF URL" else "Özel GGUF Linki İndir") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("Direkt .gguf Hugging Face URL") },
+                    label = { Text(if (s.isEnglish) "Direct .gguf Hugging Face URL" else "Direkt .gguf Hugging Face URL") },
                     placeholder = { Text("https://huggingface.co/.../resolve/main/model.gguf") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = nickname,
                     onValueChange = { nickname = it },
-                    label = { Text("AI Lakabı") },
+                    label = { Text(s.nicknameFieldLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1544,7 +1601,7 @@ private fun CustomUrlDialog(
                             onClick = {
                                 categories = if (cat in categories && categories.size > 1) categories - cat else categories + cat
                             },
-                            label = { Text(cat.shortTr) }
+                            label = { Text(cat.localizedShort(s.isEnglish)) }
                         )
                     }
                 }
@@ -1555,11 +1612,11 @@ private fun CustomUrlDialog(
                 enabled = url.startsWith("http"),
                 onClick = { onDownload(url, nickname, emoji, categories) }
             ) {
-                Text("İndirmeyi Başlat")
+                Text(if (s.isEnglish) "Start Download" else "İndirmeyi Başlat")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("İptal") }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         }
     )
 }

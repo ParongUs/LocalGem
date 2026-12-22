@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.localgem.app.safety.DeviceGuard
+import com.localgem.app.ui.i18n.AppLanguage
 import com.localgem.app.web.WebAccessMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -24,7 +25,8 @@ data class AppSettings(
     val useTempRootGuards: Boolean = true,
     val autoRouterEnabled: Boolean = true,
     val darkTheme: Boolean = true,
-    val webAccessMode: WebAccessMode = WebAccessMode.AUTO
+    val webAccessMode: WebAccessMode = WebAccessMode.AUTO,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM
 ) {
     fun toSafetyPolicy(): DeviceGuard.SafetyPolicy = DeviceGuard.SafetyPolicy(
         systemReserveMb = systemReserveMb,
@@ -46,11 +48,14 @@ class SettingsStore(private val context: Context) {
         val AUTO_ROUTER_ENABLED = booleanPreferencesKey("auto_router_enabled")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
         val WEB_ACCESS_MODE = stringPreferencesKey("web_access_mode")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { p ->
         val modeRaw = p[Keys.WEB_ACCESS_MODE]
         val webMode = WebAccessMode.entries.find { it.name == modeRaw } ?: WebAccessMode.AUTO
+        val langRaw = p[Keys.APP_LANGUAGE]
+        val lang = AppLanguage.entries.find { it.name == langRaw } ?: AppLanguage.SYSTEM
         AppSettings(
             systemReserveMb = p[Keys.SYSTEM_RESERVE_MB] ?: 2800L,
             maxThreads = p[Keys.MAX_THREADS] ?: 4,
@@ -60,7 +65,8 @@ class SettingsStore(private val context: Context) {
             useTempRootGuards = p[Keys.USE_TEMP_ROOT_GUARDS] ?: true,
             autoRouterEnabled = p[Keys.AUTO_ROUTER_ENABLED] ?: true,
             darkTheme = p[Keys.DARK_THEME] ?: true,
-            webAccessMode = webMode
+            webAccessMode = webMode,
+            appLanguage = lang
         )
     }
 
@@ -98,5 +104,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun updateWebAccessMode(mode: WebAccessMode) {
         context.dataStore.edit { it[Keys.WEB_ACCESS_MODE] = mode.name }
+    }
+
+    suspend fun updateAppLanguage(language: AppLanguage) {
+        context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
     }
 }

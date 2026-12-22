@@ -97,13 +97,18 @@ private val LightScheme = lightColorScheme(
 @Composable
 fun LocalGemTheme(
     darkTheme: Boolean = true,
+    appLanguage: com.localgem.app.ui.i18n.AppLanguage = com.localgem.app.ui.i18n.AppLanguage.SYSTEM,
     content: @Composable () -> Unit
 ) {
     val scheme = if (darkTheme) DarkScheme else LightScheme
+    val strings = com.localgem.app.ui.i18n.stringsFor(appLanguage)
     MaterialTheme(colorScheme = scheme) {
         // Explicitly provide LocalContentColor so plain Text/Icon inside Box/Column
         // NEVER falls back to Color.Black on dark backgrounds.
-        CompositionLocalProvider(LocalContentColor provides scheme.onBackground) {
+        CompositionLocalProvider(
+            LocalContentColor provides scheme.onBackground,
+            com.localgem.app.ui.i18n.LocalStrings provides strings
+        ) {
             content()
         }
     }
