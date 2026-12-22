@@ -1,6 +1,9 @@
 package com.localgem.app.cloud
 
+import com.localgem.app.data.AiProfileEntity
+import com.localgem.app.data.ApiProviderEntity
 import com.localgem.app.models.RouteCategory
+import java.util.UUID
 
 data class PresetCloudModel(
     val modelId: String,
@@ -18,19 +21,101 @@ data class ApiProviderPreset(
     val freeKeyUrl: String,
     val badgeTr: String,
     val descriptionTr: String,
+    val badgeEn: String = badgeTr,
+    val descriptionEn: String = descriptionTr,
     val keyHint: String,
     val supportsFreeFilter: Boolean = false,
+    val requiresApiKey: Boolean = true,
+    val isUncensoredFocus: Boolean = false,
     val recommendedModels: List<PresetCloudModel>
-)
+) {
+    fun badge(isEnglish: Boolean): String = if (isEnglish) badgeEn else badgeTr
+    fun description(isEnglish: Boolean): String = if (isEnglish) descriptionEn else descriptionTr
+}
 
 /**
- * Curated Free-Tier & Developer API Providers (all OpenAI-compatible endpoints)
- * so users can paste multiple free API keys, fetch live model lists, and code/chat
- * at lightning speed from their phone with 0 MB local RAM usage.
+ * Curated Free-Tier, Uncensored Open-Weights & Developer API Providers
+ * (all OpenAI-compatible endpoints) so users can add multiple free APIs,
+ * fetch live model lists, or bulk-import all models from a provider in 1 tap
+ * with 0 MB local RAM usage.
  */
 object ApiProviderPresets {
 
     val presets: List<ApiProviderPreset> = listOf(
+        ApiProviderPreset(
+            id = "pollinations",
+            name = "Pollinations AI (Ücretsiz · Anahtarsız)",
+            emoji = "🌸",
+            baseUrl = "https://gen.pollinations.ai/v1",
+            freeKeyUrl = "https://enter.pollinations.ai/",
+            badgeTr = "Ücretsiz · Anahtar Opsiyonel · Sansürsüz & Açık Modeller",
+            descriptionTr = "API anahtarı olmadan bile doğrudan çalışır (isteğe bağlı ücretsiz Pollen anahtarıyla daha yüksek limit). Mistral, DeepSeek, Qwen Coder ve sansürsüz topluluk modelleri.",
+            badgeEn = "Free · Key Optional · Open & Uncensored Models",
+            descriptionEn = "Works right away even without an API key (optional free Pollen key for higher limits). Supports Mistral, DeepSeek, Qwen Coder, and uncensored community models.",
+            keyHint = "Opsiyonel (boş bırakılabilir) veya pk_/sk_...",
+            requiresApiKey = false,
+            isUncensoredFocus = true,
+            recommendedModels = listOf(
+                PresetCloudModel("mistral", "Pollinations Mistral", "🌸", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("evil", "Pollinations Uncensored", "🐬", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("qwen-coder", "Pollinations Coder", "💻", listOf(RouteCategory.CODE)),
+                PresetCloudModel("deepseek", "Pollinations DeepSeek", "🧠", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true),
+                PresetCloudModel("openai", "Pollinations Fast", "⚡", listOf(RouteCategory.FAST, RouteCategory.GENERAL))
+            )
+        ),
+        ApiProviderPreset(
+            id = "arliai",
+            name = "Arli AI (Sansürsüz · Zero-Log)",
+            emoji = "🐬",
+            baseUrl = "https://api.arliai.com/v1",
+            freeKeyUrl = "https://www.arliai.com/",
+            badgeTr = "Sansürsüz · Ücretsiz Plan · Zero-Log Gizlilik",
+            descriptionTr = "Kısıtlamasız (Derestricted) açık ağırlık modelleri ve Zero-Log gizlilik politikası. Ücretsiz hesap anahtarıyla canlı /models listesinden tüm sansürsüz modelleri tek tıkla ekleyin.",
+            badgeEn = "Uncensored · Free Tier · Zero-Log Privacy",
+            descriptionEn = "Derestricted open-weight models with a strict zero-log policy. Paste your free account key and bulk-add all live uncensored models in one tap.",
+            keyHint = "Arli AI API Key",
+            isUncensoredFocus = true,
+            recommendedModels = listOf(
+                PresetCloudModel("Mistral-Nemo-12B-Instruct-2407", "Arli Nemo 12B", "🐬", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("GLM-4.6-Derestricted", "Arli GLM Derestricted", "🔓", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.REASONING)),
+                PresetCloudModel("DeepSeek-V4.1-Flash-1017", "Arli DeepSeek", "🧠", listOf(RouteCategory.CODE, RouteCategory.REASONING), isReasoning = true)
+            )
+        ),
+        ApiProviderPreset(
+            id = "venice",
+            name = "Venice AI (Sansürsüz · Private)",
+            emoji = "🎭",
+            baseUrl = "https://api.venice.ai/api/v1",
+            freeKeyUrl = "https://venice.ai/settings/api",
+            badgeTr = "Sansürsüz Dolphin 24B · Zero Data Retention",
+            descriptionTr = "Venice Uncensored 1.2 (Apache-2.0 Dolphin Mistral 24B), Qwen ve DeepSeek modellerini sıfır veri kaydıyla OpenAI uyumlu API üzerinden çalıştırın.",
+            badgeEn = "Uncensored Dolphin 24B · Zero Data Retention",
+            descriptionEn = "Run Venice Uncensored 1.2 (Apache-2.0 Dolphin Mistral 24B), Qwen, and DeepSeek privately with zero data retention via OpenAI-compatible API.",
+            keyHint = "Venice API Key",
+            isUncensoredFocus = true,
+            recommendedModels = listOf(
+                PresetCloudModel("venice-uncensored-1-2", "Venice Uncensored 1.2", "🎭", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("venice-uncensored", "Venice Uncensored", "🐬", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("qwen3-235b", "Venice Qwen3 235B", "🧠", listOf(RouteCategory.CODE, RouteCategory.REASONING), isReasoning = true)
+            )
+        ),
+        ApiProviderPreset(
+            id = "openuncensored",
+            name = "OpenUncensored API",
+            emoji = "🔓",
+            baseUrl = "https://api.openuncensored.com/v1",
+            freeKeyUrl = "https://openuncensored.com/credits",
+            badgeTr = "58+ Sansürsüz Açık Ağırlık Model · Kayıt Yok",
+            descriptionTr = "Tek anahtarla 58+ sansürsüz/abliterated açık ağırlık modeline erişim. Canlı model listesini çekip tüm modelleri tek seferde ekleyebilirsiniz.",
+            badgeEn = "58+ Uncensored Open-Weight Models · No Account",
+            descriptionEn = "Access 58+ uncensored/abliterated open-weight models behind one OpenAI-compatible endpoint. Fetch live models and bulk-add them in one tap.",
+            keyHint = "ou-...",
+            isUncensoredFocus = true,
+            recommendedModels = listOf(
+                PresetCloudModel("deepseek-v4.1-flash-1017-uncensored", "OU DeepSeek Uncensored", "🔓", listOf(RouteCategory.CODE, RouteCategory.REASONING)),
+                PresetCloudModel("muse-glimmer-1.5-30b-uncensored", "OU Muse 30B", "✨", listOf(RouteCategory.CREATIVE, RouteCategory.GENERAL))
+            )
+        ),
         ApiProviderPreset(
             id = "gemini",
             name = "Google Gemini (AI Studio)",
@@ -39,6 +124,8 @@ object ApiProviderPresets {
             freeKeyUrl = "https://aistudio.google.com/apikey",
             badgeTr = "Ücretsiz Katman · Kodlama & Uzun Bağlam",
             descriptionTr = "Google AI Studio ücretsiz API anahtarı ile Gemini 2.5 Flash / Pro modellerini telefondan doğrudan çalıştırın.",
+            badgeEn = "Free Tier · Coding & Long Context",
+            descriptionEn = "Run Gemini 2.5 Flash & Pro directly from your phone with a free Google AI Studio API key.",
             keyHint = "AIzaSy...",
             recommendedModels = listOf(
                 PresetCloudModel("gemini-2.5-flash", "Gemini Flash", "💎", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.FAST), isReasoning = true),
@@ -54,6 +141,8 @@ object ApiProviderPresets {
             freeKeyUrl = "https://console.groq.com/keys",
             badgeTr = "Ücretsiz · Saniyede 300+ Token",
             descriptionTr = "LPU hızlandırmasıyla dünyanın en hızlı ücretsiz API'si. Llama 3.3 70B, Qwen3 32B ve Kimi K2 destekli.",
+            badgeEn = "Free · 300+ Tokens/sec LPU Speed",
+            descriptionEn = "Blazing-fast free LPU inference supporting Llama 3.3 70B, Qwen3 32B, and fast 8B models.",
             keyHint = "gsk_...",
             recommendedModels = listOf(
                 PresetCloudModel("llama-3.3-70b-versatile", "Groq 70B", "⚡", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.CREATIVE)),
@@ -67,14 +156,17 @@ object ApiProviderPresets {
             emoji = "🌐",
             baseUrl = "https://openrouter.ai/api/v1",
             freeKeyUrl = "https://openrouter.ai/keys",
-            badgeTr = "Ücretsiz :free Modeller · DeepSeek & Qwen",
-            descriptionTr = "Tek anahtarla onlarca ücretsiz (:free) kodlama ve sohbet modeline erişin. Canlı model listesinde ':free' filtresi içerir.",
+            badgeTr = "Ücretsiz :free Modeller · DeepSeek, Qwen & Dolphin",
+            descriptionTr = "Tek anahtarla onlarca ücretsiz (:free) kodlama, sohbet ve açık ağırlık modeline erişin. Canlı model listesinde ':free' filtresi ve tek tıkla toplu ekleme içerir.",
+            badgeEn = "Free :free Models · DeepSeek, Qwen & Dolphin",
+            descriptionEn = "Access dozens of free (:free) coding, reasoning, and open-weight models with a single key, ':free' filter, and 1-tap bulk import.",
             keyHint = "sk-or-v1-...",
             supportsFreeFilter = true,
             recommendedModels = listOf(
                 PresetCloudModel("qwen/qwen3-coder:free", "OR Qwen Coder", "💻", listOf(RouteCategory.CODE)),
                 PresetCloudModel("deepseek/deepseek-r1:free", "OR DeepSeek R1", "🔮", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true),
                 PresetCloudModel("meta-llama/llama-3.3-70b-instruct:free", "OR Llama 70B", "🦙", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("mistralai/mistral-small-3.2-24b-instruct:free", "OR Mistral 24B", "🌪️", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
                 PresetCloudModel("google/gemma-3-27b-it:free", "OR Gemma 27B", "✨", listOf(RouteCategory.CREATIVE, RouteCategory.GENERAL))
             )
         ),
@@ -86,6 +178,8 @@ object ApiProviderPresets {
             freeKeyUrl = "https://cloud.cerebras.ai/",
             badgeTr = "Ücretsiz · Ultra Hızlı Kodlama",
             descriptionTr = "Günlük yüksek ücretsiz token kotası ile Qwen3 32B ve Llama 3.3 70B modellerinde anında yanıt.",
+            badgeEn = "Free · Ultra-Fast Coding Inference",
+            descriptionEn = "Generous daily free token quota for instant Qwen3 32B and Llama 3.3 70B responses.",
             keyHint = "csk-...",
             recommendedModels = listOf(
                 PresetCloudModel("qwen-3-32b", "Cerebras Qwen3", "🔥", listOf(RouteCategory.CODE, RouteCategory.REASONING), isReasoning = true),
@@ -101,6 +195,8 @@ object ApiProviderPresets {
             freeKeyUrl = "https://console.mistral.ai/api-keys",
             badgeTr = "Ücretsiz Experiment · Codestral",
             descriptionTr = "Kodlama için özel Codestral ve Mistral Large/Small modellerini ücretsiz deneme katmanıyla kullanın.",
+            badgeEn = "Free Experiment Tier · Codestral",
+            descriptionEn = "Use specialized Codestral coding models and Mistral Large/Small on the free experiment tier.",
             keyHint = "Mistral API Key",
             recommendedModels = listOf(
                 PresetCloudModel("codestral-latest", "Codestral", "💻", listOf(RouteCategory.CODE)),
@@ -116,7 +212,9 @@ object ApiProviderPresets {
             freeKeyUrl = "https://github.com/settings/tokens",
             badgeTr = "GitHub Token ile Ücretsiz GPT & R1",
             descriptionTr = "GitHub Personal Access Token (PAT) ile ücretsiz GPT-4o, DeepSeek-R1 ve Codestral modellerini çalıştırın.",
-            keyHint = "ghp_... veya github_pat_...",
+            badgeEn = "Free GPT-4o & DeepSeek-R1 with GitHub Token",
+            descriptionEn = "Run GPT-4o, DeepSeek-R1, and Codestral free using a GitHub Personal Access Token.",
+            keyHint = "ghp_... / github_pat_...",
             recommendedModels = listOf(
                 PresetCloudModel("gpt-4o", "GitHub GPT-4o", "🐙", listOf(RouteCategory.CODE, RouteCategory.GENERAL)),
                 PresetCloudModel("DeepSeek-R1", "GitHub R1", "🔮", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true),
@@ -131,6 +229,8 @@ object ApiProviderPresets {
             freeKeyUrl = "https://build.nvidia.com/",
             badgeTr = "Ücretsiz Krediler · DeepSeek & Qwen",
             descriptionTr = "NVIDIA Build ücretsiz API anahtarı ile devasa kodlama ve akıl yürütme modelleri.",
+            badgeEn = "Free Credits · DeepSeek & Qwen",
+            descriptionEn = "Run massive coding and reasoning models using free NVIDIA Build API credits.",
             keyHint = "nvapi-...",
             recommendedModels = listOf(
                 PresetCloudModel("deepseek-ai/deepseek-r1", "NIM DeepSeek R1", "🟢", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true),
@@ -144,12 +244,130 @@ object ApiProviderPresets {
             baseUrl = "https://api.openai.com/v1",
             freeKeyUrl = "",
             badgeTr = "Herhangi Bir OpenAI / Ollama / LM Studio",
-            descriptionTr = "Kendi sunucunuz (Ollama, vLLM, LM Studio) veya başka bir OpenAI uyumlu API anahtarını ekleyin.",
-            keyHint = "sk-...",
+            descriptionTr = "Kendi sunucunuz (Ollama, vLLM, LM Studio — anahtarsız destekli) veya herhangi bir OpenAI uyumlu API ekleyin.",
+            badgeEn = "Any OpenAI / Ollama / LM Studio Server",
+            descriptionEn = "Connect your own Ollama, vLLM, LM Studio server (key optional) or any OpenAI-compatible API.",
+            keyHint = "sk-... (yerel sunucuda opsiyonel)",
+            requiresApiKey = false,
             recommendedModels = emptyList()
         )
     )
 
     fun byId(id: String): ApiProviderPreset =
         presets.find { it.id == id } ?: presets.last()
+
+    /**
+     * Filters out non-chat models (embeddings, TTS, Whisper, image/video generators, moderation)
+     * when bulk-adding all models from an API provider so chat profiles stay clean and usable.
+     */
+    fun isChatModelCandidate(modelId: String): Boolean {
+        val lower = modelId.trim().lowercase()
+        if (lower.isEmpty()) return false
+        val excludedTokens = listOf(
+            "embedding", "embed-", "text-embed",
+            "whisper", "tts", "speech", "audio-transcri", "transcribe",
+            "dall-e", "imagen", "veo", "flux", "sdxl", "stable-diffusion", "midjourney", "sora", "seedance", "wan-",
+            "moderation", "omni-moderation", "rerank", "bge-", "e5-", "guard-4", "llama-guard", "shieldgemma"
+        )
+        return excludedTokens.none { it in lower }
+    }
+
+    /**
+     * Builds a smartly nicknamed, auto-categorized AiProfileEntity for a remote model ID.
+     * Used during 1-tap bulk model import ("Add All Models from API").
+     */
+    fun buildAutoProfileForModel(
+        provider: ApiProviderEntity,
+        remoteModelId: String,
+        isEnglish: Boolean = false
+    ): AiProfileEntity {
+        val cleanId = remoteModelId.trim()
+        val preset = byId(provider.presetId)
+        val presetMatch = preset.recommendedModels.find { it.modelId.equals(cleanId, ignoreCase = true) }
+        val lower = cleanId.lowercase()
+
+        val isCoder = presetMatch?.categories?.contains(RouteCategory.CODE) == true ||
+            listOf("coder", "codestral", "code", "devstral", "starcoder").any { it in lower }
+        val isReasoning = presetMatch?.isReasoning == true ||
+            listOf("-r1", "/r1", "thinking", "reason", "qwq", "o1", "o3", "qwen3", "pro").any { it in lower }
+        val isUncensored = preset.isUncensoredFocus ||
+            listOf("uncensored", "dolphin", "abliterated", "derestricted", "evil", "venice", "heretic").any { it in lower }
+        val isFast = presetMatch?.categories?.contains(RouteCategory.FAST) == true ||
+            listOf("flash", "lite", "instant", "mini", "nano", "8b", "3b", "4b", "small", "haiku").any { it in lower }
+
+        val categories = presetMatch?.categories?.toSet() ?: buildSet {
+            if (isCoder) add(RouteCategory.CODE)
+            if (isReasoning) add(RouteCategory.REASONING)
+            if (isUncensored) add(RouteCategory.CREATIVE)
+            if (isFast) add(RouteCategory.FAST)
+            if (isEmpty() || isUncensored) add(RouteCategory.GENERAL)
+        }
+
+        val nickname = presetMatch?.suggestedNickname ?: formatShortNickname(cleanId)
+        val emoji = presetMatch?.emoji ?: when {
+            isUncensored -> "🐬"
+            isCoder -> "💻"
+            isReasoning -> "🧠"
+            isFast -> "⚡"
+            else -> preset.emoji
+        }
+
+        val systemPrompt = when {
+            isCoder -> if (isEnglish) {
+                "You are a principal software engineer. Provide clean, complete, production-ready code with concise explanations."
+            } else {
+                "Sen kıdemli bir yazılım mühendisisin. Temiz, eksiksiz ve doğrudan çalışan kodlar üret; kısa ve net açıkla."
+            }
+            isUncensored -> if (isEnglish) {
+                "You are a direct, objective, and helpful AI assistant. Answer clearly in the user's language without unnecessary filler."
+            } else {
+                "Doğrudan, nesnel ve yardımsever bir yapay zeka asistanısın. Kullanıcının dilinde gereksiz uzatma olmadan net yanıt ver."
+            }
+            else -> if (isEnglish) {
+                "You are a smart, fast, and helpful AI assistant. Respond clearly in the user's language."
+            } else {
+                "Sen hızlı, zeki ve yardımsever bir yapay zeka asistanısın. Kullanıcının dilinde net ve yardımcı cevaplar ver."
+            }
+        }
+
+        return AiProfileEntity(
+            id = UUID.randomUUID().toString(),
+            catalogId = null,
+            baseModelName = "${provider.displayName} · $cleanId",
+            nickname = nickname,
+            emoji = emoji,
+            accentColorHex = if (isUncensored) 0xFF9B72CB else 0xFF4285F4,
+            localFilePath = "",
+            fileSizeBytes = 0L,
+            paramBillions = if (isCoder || isReasoning) 70.0f else if (isFast) 8.0f else 32.0f,
+            quantLabel = "API",
+            systemPrompt = systemPrompt,
+            categoriesCsv = categories.joinToString(",") { it.name },
+            temperature = if (isCoder) 0.3f else 0.7f,
+            contextSize = 32768,
+            maxTokens = 4096,
+            isReasoningModel = isReasoning,
+            sourceType = AiProfileEntity.SOURCE_CLOUD_API,
+            apiProviderId = provider.id,
+            remoteModelId = cleanId
+        )
+    }
+
+    fun formatShortNickname(remoteModelId: String): String {
+        val tail = remoteModelId
+            .substringAfterLast('/')
+            .removeSuffix(":free")
+            .removeSuffix("-instruct")
+            .removeSuffix("-Instruct")
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .trim()
+        if (tail.isBlank()) return remoteModelId.take(24)
+        return tail.split(Regex("\\s+"))
+            .joinToString(" ") { w ->
+                if (w.length <= 3 && w.any { it.isDigit() }) w.uppercase()
+                else w.replaceFirstChar { it.uppercaseChar() }
+            }
+            .take(24)
+    }
 }

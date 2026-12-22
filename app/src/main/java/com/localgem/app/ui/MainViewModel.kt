@@ -272,7 +272,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun getUsableProfiles(): List<AiProfileEntity> {
-        val enabledProviderIds = apiProviders.value.filter { it.enabled && it.apiKey.isNotBlank() }.map { it.id }.toSet()
+        val enabledProviderIds = apiProviders.value.filter { it.isReadyToUse() }.map { it.id }.toSet()
         return installedProfiles.value.filter { p ->
             if (p.isCloudApi()) {
                 p.apiProviderId in enabledProviderIds
@@ -414,12 +414,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // 3A. Branch: CLOUD API STREAMING (0 MB local RAM, instant response!)
             if (chosenProfile.isCloudApi()) {
                 val provider = apiProviders.value.find { it.id == chosenProfile.apiProviderId }
-                if (provider == null || provider.apiKey.isBlank()) {
+                if (provider == null || !provider.isReadyToUse()) {
                     _uiState.update {
                         it.copy(
                             isLoadingModel = false,
                             statusTextTr = null,
-                            bannerMessageTr = "${chosenProfile.nickname} için bağlı API anahtarı bulunamadı."
+                            bannerMessageTr = "${chosenProfile.nickname} için bağlı API sağlayıcısı aktif değil."
                         )
                     }
                     return@launch
@@ -671,10 +671,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         apiKey: String,
         autoFetchModels: Boolean = true
     ) {
+        val preset = ApiProviderPresets.byId(presetId)
         val cleanUrl = baseUrl.trim().trimEnd('/')
         val cleanKey = apiKey.trim()
-        if (!cleanUrl.startsWith("http") || cleanKey.isEmpty()) {
-            _uiState.update { it.copy(bannerMessageTr = "Geçerli bir Base URL ve API anahtarı girin.") }
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        if (!cleanUrl.startsWith("http") || (preset.requiresApiKey && cleanKey.isEmpty())) {
+            _uiState.update {
+                it.copy(
+                    bannerMessageTr = if (isEn) {
+                        "Please enter a valid Base URL and API key."
+                    } else {
+                        "Geçerli bir Base URL ve API anahtarı girin."
+                    }
+                )
+            }
             return
         }
         viewModelScope.launch {
@@ -683,7 +693,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val provider = ApiProviderEntity(
                 id = id,
                 presetId = presetId,
-                displayName = displayName.trim().ifBlank { ApiProviderPresets.byId(presetId).name },
+                displayName = displayName.trim().ifBlank { preset.name },
                 baseUrl = cleanUrl,
                 apiKey = cleanKey,
                 enabled = existing?.enabled ?: true,
@@ -692,7 +702,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             apiProviderDao.upsert(provider)
             _uiState.update {
-                it.copy(bannerMessageTr = "${provider.displayName} kaydedildi! Modeller çekiliyor...")
+                it.copy(
+                    bannerMessageTr = if (isEn) {
+                        "${provider.displayName} saved! Fetching live models..."
+                    } else {
+                        "${provider.displayName} kaydedildi! Modeller çekiliyor..."
+                    }
+                )
             }
             if (autoFetchModels) {
                 fetchModelsForProvider(provider)
@@ -702,6 +718,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun fetchModelsForProvider(provider: ApiProviderEntity) {
         viewModelScope.launch {
+            val isEn = settings.value.appLanguage.resolveIsEnglish()
             _uiState.update { it.copy(fetchingModelsProviderId = provider.id) }
             val result = cloudApiClient.fetchModels(provider.baseUrl, provider.apiKey)
             result.onSuccess { models ->
@@ -709,14 +726,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         fetchingModelsProviderId = null,
-                        bannerMessageTr = "${provider.displayName}: ${models.size} canlı model listelendi! İstediğiniz modeli seçip ekleyebilirsiniz."
+                        bannerMessageTr = if (isEn) {
+                            "${provider.displayName}: ${models.size} live models ready! Pick one or tap 'Add All'."
+                        } else {
+                            "${provider.displayName}: ${models.size} canlı model listelendi! Tek tek seçebilir veya 'Tümünü Ekle' diyebilirsiniz."
+                        }
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
                         fetchingModelsProviderId = null,
-                        bannerMessageTr = err.message ?: "Modeller getirilemedi."
+                        bannerMessageTr = err.message ?: if (isEn) "Could not fetch models." else "Modeller getirilemedi."
                     )
                 }
             }
@@ -731,9 +752,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteApiProvider(provider: ApiProviderEntity) {
         viewModelScope.launch {
+            val isEn = settings.value.appLanguage.resolveIsEnglish()
             profileDao.deleteByProviderId(provider.id)
             apiProviderDao.delete(provider)
-            _uiState.update { it.copy(bannerMessageTr = "${provider.displayName} ve bağlı API profilleri silindi.") }
+            _uiState.update {
+                it.copy(
+                    bannerMessageTr = if (isEn) {
+                        "${provider.displayName} and linked API profiles deleted."
+                    } else {
+                        "${provider.displayName} ve bağlı API profilleri silindi."
+                    }
+                )
+            }
         }
     }
 
@@ -757,7 +787,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             cleanModelId.contains("o1", ignoreCase = true) ||
             cleanModelId.contains("o3", ignoreCase = true)
         val cleanNick = nickname.trim().ifBlank {
-            cleanModelId.substringAfterLast('/').removeSuffix(":free").take(22)
+            ApiProviderPresets.formatShortNickname(cleanModelId)
         }
         val cleanEmoji = emoji.trim().ifBlank { preset.emoji }
         val defaultSys = systemPrompt.trim().ifBlank {
@@ -792,6 +822,90 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             profileDao.upsert(profile)
             _uiState.update {
                 it.copy(bannerMessageTr = "$cleanEmoji $cleanNick (${provider.displayName}) eklendi ve sohbete hazır!")
+            }
+        }
+    }
+
+    /**
+     * Bulk-adds all eligible chat models from a given API provider in a single tap.
+     * - If [explicitModelIds] is provided (e.g. from the filtered Model Picker dialog), uses that list.
+     * - Otherwise fetches live `/models` if not yet cached, combines with preset models,
+     *   auto-filters `:free` on OpenRouter for safety, skips non-chat models (embeddings/TTS/Whisper/image),
+     *   deduplicates existing profiles, and batch-inserts everything in one Room call.
+     */
+    fun addAllCloudModelsForProvider(
+        provider: ApiProviderEntity,
+        explicitModelIds: List<String>? = null
+    ) {
+        viewModelScope.launch {
+            val isEn = settings.value.appLanguage.resolveIsEnglish()
+            val preset = ApiProviderPresets.byId(provider.presetId)
+            var activeProvider = provider
+
+            val candidateIds: List<String> = if (explicitModelIds != null) {
+                explicitModelIds
+            } else {
+                var liveModels = activeProvider.cachedModels()
+                if (liveModels.isEmpty()) {
+                    _uiState.update { it.copy(fetchingModelsProviderId = activeProvider.id) }
+                    val fetched = cloudApiClient.fetchModels(activeProvider.baseUrl, activeProvider.apiKey)
+                    fetched.onSuccess { list ->
+                        liveModels = list
+                        activeProvider = activeProvider.copy(cachedModelsCsv = list.joinToString("\n"))
+                        apiProviderDao.update(activeProvider)
+                    }
+                    _uiState.update { it.copy(fetchingModelsProviderId = null) }
+                }
+                val presetIds = preset.recommendedModels.map { it.modelId }
+                val combined = (presetIds + liveModels).distinct()
+                if (preset.supportsFreeFilter) {
+                    combined.filter { it.endsWith(":free", ignoreCase = true) || it in presetIds }
+                } else {
+                    combined
+                }
+            }
+
+            val chatCandidates = candidateIds.filter { ApiProviderPresets.isChatModelCandidate(it) }
+                .ifEmpty { candidateIds }
+                .distinct()
+
+            val existingIds = profileDao.getAll()
+                .filter { it.apiProviderId == activeProvider.id }
+                .mapNotNull { it.remoteModelId?.trim()?.lowercase() }
+                .toSet()
+
+            val toInsert = chatCandidates
+                .filter { it.trim().lowercase() !in existingIds }
+                .map { modelId ->
+                    ApiProviderPresets.buildAutoProfileForModel(
+                        provider = activeProvider,
+                        remoteModelId = modelId,
+                        isEnglish = isEn
+                    )
+                }
+
+            if (toInsert.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        bannerMessageTr = if (isEn) {
+                            "${activeProvider.displayName}: All eligible models are already added."
+                        } else {
+                            "${activeProvider.displayName}: Tüm uygun modeller zaten ekli."
+                        }
+                    )
+                }
+                return@launch
+            }
+
+            profileDao.upsertAll(toInsert)
+            _uiState.update {
+                it.copy(
+                    bannerMessageTr = if (isEn) {
+                        "${preset.emoji} ${activeProvider.displayName}: ${toInsert.size} models added in one tap!"
+                    } else {
+                        "${preset.emoji} ${activeProvider.displayName}: ${toInsert.size} model tek seferde eklendi!"
+                    }
+                )
             }
         }
     }

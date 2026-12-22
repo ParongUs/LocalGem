@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -118,6 +119,7 @@ fun ModelHubScreen(
     onToggleApiProvider: (ApiProviderEntity, Boolean) -> Unit,
     onDeleteApiProvider: (ApiProviderEntity) -> Unit,
     onAddCloudModelProfile: (ApiProviderEntity, String, String, String, String, Set<RouteCategory>) -> Unit,
+    onAddAllCloudModels: (ApiProviderEntity, List<String>?) -> Unit,
     onUpdateProfile: (AiProfileEntity) -> Unit,
     onCloneProfile: (AiProfileEntity, String, String, String, Set<RouteCategory>) -> Unit,
     onDeleteProfile: (AiProfileEntity, Boolean) -> Unit,
@@ -320,6 +322,7 @@ fun ModelHubScreen(
                                 linkedModelsCount = linkedCount,
                                 isFetching = fetchingModelsProviderId == provider.id,
                                 onPickModels = { modelPickerProviderId = provider.id },
+                                onAddAllModels = { onAddAllCloudModels(provider, null) },
                                 onRefreshModels = { onFetchProviderModels(provider) },
                                 onEdit = { editingProvider = provider },
                                 onToggleEnabled = { onToggleApiProvider(provider, it) },
@@ -458,6 +461,10 @@ fun ModelHubScreen(
             onSelectModelId = { modelId ->
                 pendingCloudModelPick = livePickerProvider to modelId
             },
+            onAddAllFiltered = { modelIds ->
+                onAddAllCloudModels(livePickerProvider, modelIds)
+                modelPickerProviderId = null
+            },
             onDismiss = { modelPickerProviderId = null }
         )
     }
@@ -513,6 +520,7 @@ private fun SavedApiProviderCard(
     linkedModelsCount: Int,
     isFetching: Boolean,
     onPickModels: () -> Unit,
+    onAddAllModels: () -> Unit,
     onRefreshModels: () -> Unit,
     onEdit: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
@@ -547,9 +555,9 @@ private fun SavedApiProviderCard(
                 )
                 Text(
                     text = if (s.isEnglish) {
-                        "Key: ${provider.maskedKey()} · $linkedModelsCount active models"
+                        "Key: ${provider.maskedKey(true)} · $linkedModelsCount active models"
                     } else {
-                        "Anahtar: ${provider.maskedKey()} · $linkedModelsCount aktif model"
+                        "Anahtar: ${provider.maskedKey(false)} · $linkedModelsCount aktif model"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -577,17 +585,33 @@ private fun SavedApiProviderCard(
             Button(
                 onClick = onPickModels,
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(s.pickModelsBtn, maxLines = 1)
+                Text(s.pickModelsBtn, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+            }
+            OutlinedButton(
+                onClick = onAddAllModels,
+                enabled = !isFetching,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Rounded.LibraryAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (s.isEnglish) "Add All" else "Tümünü Ekle",
+                    maxLines = 1,
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
             OutlinedButton(
                 onClick = onRefreshModels,
                 enabled = !isFetching,
                 shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             ) {
                 if (isFetching) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -595,10 +619,10 @@ private fun SavedApiProviderCard(
                     Icon(Icons.Rounded.Refresh, contentDescription = if (s.isEnglish) "Refresh models" else "Modelleri getir", modifier = Modifier.size(18.dp))
                 }
             }
-            IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Rounded.Edit, contentDescription = s.edit, modifier = Modifier.size(18.dp))
             }
-            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = s.delete, tint = GeminiColors.DangerRed, modifier = Modifier.size(18.dp))
             }
         }
@@ -612,12 +636,18 @@ private fun ApiPresetCard(
     onOpenKeyUrl: (String) -> Unit
 ) {
     val s = LocalStrings.current
+    val badgeColor = if (preset.isUncensoredFocus) GeminiColors.SparklePurple else GeminiColors.SafeGreen
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            .border(
+                1.dp,
+                if (preset.isUncensoredFocus) GeminiColors.SparklePurple.copy(alpha = 0.5f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                RoundedCornerShape(18.dp)
+            )
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -634,13 +664,13 @@ private fun ApiPresetCard(
                     modifier = Modifier
                         .padding(top = 2.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(GeminiColors.SafeGreen.copy(alpha = 0.16f))
+                        .background(badgeColor.copy(alpha = 0.16f))
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = preset.badgeTr,
+                        text = preset.badge(s.isEnglish),
                         style = MaterialTheme.typography.labelSmall,
-                        color = GeminiColors.SafeGreen,
+                        color = badgeColor,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -648,7 +678,7 @@ private fun ApiPresetCard(
         }
 
         Text(
-            text = preset.descriptionTr,
+            text = preset.description(s.isEnglish),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -677,7 +707,15 @@ private fun ApiPresetCard(
             ) {
                 Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
-                Text(s.enterApiKeyBtn, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = if (!preset.requiresApiKey) {
+                        if (s.isEnglish) "Add Free (No Key)" else "Anında Ekle"
+                    } else {
+                        s.enterApiKeyBtn
+                    },
+                    maxLines = 1,
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
         }
     }
@@ -707,6 +745,17 @@ private fun ApiProviderEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (!preset.requiresApiKey) {
+                    Text(
+                        text = if (s.isEnglish) {
+                            "API key is optional for this provider — you can save immediately or paste an optional key for higher rate limits."
+                        } else {
+                            "Bu sağlayıcıda API anahtarı opsiyoneldir — boş bırakıp doğrudan kaydedebilir veya daha yüksek limit için anahtar girebilirsiniz."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GeminiColors.SafeGreen
+                    )
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -717,7 +766,12 @@ private fun ApiProviderEditorDialog(
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("${if (s.isEnglish) "API Key" else "API Anahtarı"} (${preset.keyHint})") },
+                    label = {
+                        val opt = if (!preset.requiresApiKey) {
+                            if (s.isEnglish) " (Optional)" else " (Opsiyonel)"
+                        } else ""
+                        Text("${if (s.isEnglish) "API Key" else "API Anahtarı"}$opt (${preset.keyHint})")
+                    },
                     singleLine = true,
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
@@ -740,7 +794,7 @@ private fun ApiProviderEditorDialog(
         },
         confirmButton = {
             Button(
-                enabled = apiKey.isNotBlank() && baseUrl.startsWith("http"),
+                enabled = (apiKey.isNotBlank() || !preset.requiresApiKey) && baseUrl.startsWith("http"),
                 onClick = { onSave(name, baseUrl, apiKey) }
             ) {
                 Text(s.saveAndFetchBtn)
@@ -759,6 +813,7 @@ private fun ApiModelPickerDialog(
     existingRemoteIds: Set<String>,
     onRefresh: () -> Unit,
     onSelectModelId: (String) -> Unit,
+    onAddAllFiltered: (List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -778,6 +833,11 @@ private fun ApiModelPickerDialog(
             val matchesFree = !onlyFree || id.endsWith(":free", ignoreCase = true) || id in presetIds
             matchesSearch && matchesFree
         }
+    }
+    val addableList = remember(filtered, existingRemoteIds) {
+        val existingLower = existingRemoteIds.map { it.trim().lowercase() }.toSet()
+        val chatOnly = filtered.filter { ApiProviderPresets.isChatModelCandidate(it) }.ifEmpty { filtered }
+        chatOnly.filter { it.trim().lowercase() !in existingLower }
     }
 
     AlertDialog(
@@ -820,10 +880,29 @@ private fun ApiModelPickerDialog(
                     )
                 }
 
+                // 1-Tap Bulk Add All Filtered Models Button
+                Button(
+                    onClick = { onAddAllFiltered(addableList) },
+                    enabled = addableList.isNotEmpty(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.LibraryAdd, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (addableList.isNotEmpty()) {
+                            if (s.isEnglish) "Add All Models (${addableList.size})" else "Tümünü Tek Seferde Ekle (${addableList.size})"
+                        } else {
+                            if (s.isEnglish) "✓ All Listed Models Added" else "✓ Listelenen Tüm Modeller Ekli"
+                        },
+                        maxLines = 1
+                    )
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp),
+                        .heightIn(max = 250.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(filtered, key = { it }) { modelId ->

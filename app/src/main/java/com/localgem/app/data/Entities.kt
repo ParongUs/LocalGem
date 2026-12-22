@@ -20,9 +20,13 @@ data class ApiProviderEntity(
     fun cachedModels(): List<String> =
         cachedModelsCsv.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
 
-    fun maskedKey(): String {
+    fun isReadyToUse(): Boolean =
+        enabled && (apiKey.isNotBlank() || !com.localgem.app.cloud.ApiProviderPresets.byId(presetId).requiresApiKey)
+
+    fun maskedKey(isEnglish: Boolean = false): String {
         val k = apiKey.trim()
         return when {
+            k.isEmpty() -> if (isEnglish) "No Key (Free)" else "Anahtarsız (Ücretsiz)"
             k.length <= 8 -> "••••••••"
             else -> "${k.take(4)}••••${k.takeLast(4)}"
         }

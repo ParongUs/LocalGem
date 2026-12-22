@@ -48,13 +48,15 @@ class CloudApiClient {
         try {
             val cleanBase = baseUrl.trim().trimEnd('/')
             val url = "$cleanBase/models"
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(url)
-                .header("Authorization", "Bearer ${apiKey.trim()}")
                 .header("Accept", "application/json")
-                .header("User-Agent", "LocalGem-Android/1.1")
+                .header("User-Agent", "LocalGem-Android/1.4")
                 .get()
-                .build()
+            if (apiKey.trim().isNotEmpty()) {
+                reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
+            }
+            val req = reqBuilder.build()
 
             client.newCall(req).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
@@ -119,10 +121,13 @@ class CloudApiClient {
 
         val reqBuilder = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${provider.apiKey.trim()}")
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
-            .header("User-Agent", "LocalGem-Android/1.1")
+            .header("User-Agent", "LocalGem-Android/1.4")
+
+        if (provider.apiKey.trim().isNotEmpty()) {
+            reqBuilder.header("Authorization", "Bearer ${provider.apiKey.trim()}")
+        }
 
         if (provider.presetId == "openrouter") {
             reqBuilder.header("HTTP-Referer", "https://github.com/ParongUs/LocalGem")
@@ -230,16 +235,28 @@ class CloudApiClient {
         )
 
         /**
-         * Pure parser for OpenAI / Gemini / Groq / OpenRouter /models responses.
+         * Pure parser for OpenAI / Gemini / Groq / OpenRouter / Pollinations / Venice / ArliAI /models responses.
+         * Supports `{ "data": [...] }`, `{ "models": [...] }`, and bare JSON array `[...]`.
          */
         fun parseModelsResponse(jsonBody: String): List<String> {
             return try {
-                val root = JSONObject(jsonBody)
-                val arr = root.optJSONArray("data") ?: root.optJSONArray("models") ?: return emptyList()
+                val trimmed = jsonBody.trim()
+                val arr = when {
+                    trimmed.startsWith("[") -> JSONArray(trimmed)
+                    trimmed.startsWith("{") -> {
+                        val root = JSONObject(trimmed)
+                        root.optJSONArray("data") ?: root.optJSONArray("models") ?: return emptyList()
+                    }
+                    else -> return emptyList()
+                }
                 val ids = mutableListOf<String>()
                 for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val rawId = obj.optString("id").ifBlank { obj.optString("name") }
+                    val obj = arr.optJSONObject(i)
+                    val rawId = if (obj != null) {
+                        obj.optString("id").ifBlank { obj.optString("name") }
+                    } else {
+                        arr.optString(i)
+                    }
                     if (rawId.isNotBlank()) {
                         // Google's OpenAI-compat /models sometimes prefixes IDs with "models/"
                         ids.add(rawId.removePrefix("models/"))
@@ -247,6 +264,7 @@ class CloudApiClient {
                 }
                 ids.distinct().sortedWith(
                     compareByDescending<String> { it.endsWith(":free") }
+                        .thenByDescending { it.contains("uncensored", ignoreCase = true) || it.contains("dolphin", ignoreCase = true) || it.contains("derestricted", ignoreCase = true) }
                         .thenByDescending { it.contains("coder", ignoreCase = true) || it.contains("pro", ignoreCase = true) }
                         .thenBy { it.lowercase() }
                 )

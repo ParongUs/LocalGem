@@ -129,7 +129,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
 
     val validProfiles = remember(installedProfiles, apiProviders) {
-        val enabledIds = apiProviders.filter { it.enabled && it.apiKey.isNotBlank() }.map { it.id }.toSet()
+        val enabledIds = apiProviders.filter { it.isReadyToUse() }.map { it.id }.toSet()
         installedProfiles.filter { p ->
             if (p.isCloudApi()) p.apiProviderId in enabledIds
             else p.localFilePath.isNotBlank() && File(p.localFilePath).exists()

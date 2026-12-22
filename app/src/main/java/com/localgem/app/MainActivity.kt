@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
                             onToggleApiProvider = viewModel::toggleApiProviderEnabled,
                             onDeleteApiProvider = viewModel::deleteApiProvider,
                             onAddCloudModelProfile = viewModel::addCloudModelProfile,
+                            onAddAllCloudModels = viewModel::addAllCloudModelsForProvider,
                             onUpdateProfile = viewModel::updateProfile,
                             onCloneProfile = viewModel::cloneProfileWithNickname,
                             onDeleteProfile = viewModel::deleteProfile,

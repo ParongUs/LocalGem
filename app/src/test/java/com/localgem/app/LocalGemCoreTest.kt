@@ -290,6 +290,60 @@ class LocalGemCoreTest {
         }
     }
 
+    @Test
+    fun uncensoredApiPresets_supportKeylessAndBulkModelAutoProfiling() {
+        val pollinations = com.localgem.app.cloud.ApiProviderPresets.byId("pollinations")
+        assertFalse(pollinations.requiresApiKey)
+        assertTrue(pollinations.isUncensoredFocus)
+
+        val arli = com.localgem.app.cloud.ApiProviderPresets.byId("arliai")
+        val venice = com.localgem.app.cloud.ApiProviderPresets.byId("venice")
+        val openUncensored = com.localgem.app.cloud.ApiProviderPresets.byId("openuncensored")
+        assertTrue(arli.isUncensoredFocus)
+        assertTrue(venice.isUncensoredFocus)
+        assertTrue(openUncensored.isUncensoredFocus)
+
+        val keylessProvider = com.localgem.app.data.ApiProviderEntity(
+            id = "p_free",
+            presetId = "pollinations",
+            displayName = "Pollinations AI",
+            baseUrl = pollinations.baseUrl,
+            apiKey = "",
+            enabled = true
+        )
+        assertTrue(keylessProvider.isReadyToUse())
+
+        val keyRequiredProvider = com.localgem.app.data.ApiProviderEntity(
+            id = "p_groq",
+            presetId = "groq",
+            displayName = "Groq",
+            baseUrl = "https://api.groq.com/openai/v1",
+            apiKey = "",
+            enabled = true
+        )
+        assertFalse(keyRequiredProvider.isReadyToUse())
+
+        assertTrue(com.localgem.app.cloud.ApiProviderPresets.isChatModelCandidate("venice-uncensored-1-2"))
+        assertTrue(com.localgem.app.cloud.ApiProviderPresets.isChatModelCandidate("qwen/qwen3-coder:free"))
+        assertFalse(com.localgem.app.cloud.ApiProviderPresets.isChatModelCandidate("whisper-large-v3"))
+        assertFalse(com.localgem.app.cloud.ApiProviderPresets.isChatModelCandidate("text-embedding-3-large"))
+
+        val autoCoder = com.localgem.app.cloud.ApiProviderPresets.buildAutoProfileForModel(
+            provider = keylessProvider,
+            remoteModelId = "qwen/qwen3-coder:free",
+            isEnglish = true
+        )
+        assertTrue(RouteCategory.CODE in autoCoder.categories())
+        assertTrue(autoCoder.isCloudApi())
+
+        // Verify bare JSON array /models parsing (e.g. Pollinations community /models endpoint)
+        val bareArrayJson = """[{"name":"mistral"},{"name":"evil"},{"name":"qwen-coder"}]"""
+        val parsed = com.localgem.app.cloud.CloudApiClient.parseModelsResponse(bareArrayJson)
+        assertEquals(3, parsed.size)
+        assertTrue("evil" in parsed)
+        assertTrue("qwen-coder" in parsed)
+    }
+
     private fun fakeProfile(
         id: String,
         nickname: String,

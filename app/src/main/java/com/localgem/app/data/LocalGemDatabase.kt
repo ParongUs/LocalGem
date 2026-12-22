@@ -55,6 +55,9 @@ interface AiProfileDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(profile: AiProfileEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(profiles: List<AiProfileEntity>)
+
     @Update
     suspend fun update(profile: AiProfileEntity)
 
