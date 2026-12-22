@@ -84,6 +84,7 @@ class ModelDownloader(private val context: Context) {
         url: String,
         fileName: String,
         expectedSizeBytes: Long,
+        targetDir: File = modelsDir(),
         onJobRegistered: (Job) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
         val job = coroutineContext[Job]
@@ -92,8 +93,9 @@ class ModelDownloader(private val context: Context) {
             onJobRegistered(job)
         }
 
-        val finalFile = File(modelsDir(), sanitizeFileName(fileName))
-        val partFile = File(modelsDir(), "${finalFile.name}.part")
+        if (!targetDir.exists()) targetDir.mkdirs()
+        val finalFile = File(targetDir, sanitizeFileName(fileName))
+        val partFile = File(targetDir, "${finalFile.name}.part")
 
         try {
             if (finalFile.exists() && finalFile.length() > 10_000_000L &&

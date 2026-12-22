@@ -102,7 +102,7 @@ interface ChatDao {
         ChatSessionEntity::class,
         ChatMessageEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class LocalGemDatabase : RoomDatabase() {
@@ -137,6 +137,12 @@ abstract class LocalGemDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `chat_messages` ADD COLUMN `webSourcesJson` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): LocalGemDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -144,7 +150,7 @@ abstract class LocalGemDatabase : RoomDatabase() {
                     LocalGemDatabase::class.java,
                     "localgem_v1.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

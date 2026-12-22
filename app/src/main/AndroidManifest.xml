@@ -48,6 +48,13 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Isolated Stable Diffusion image generation engine (:sd_engine) -->
+        <service
+            android:name=".image.SdEngineService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":sd_engine" />
+
     </application>
 
 </manifest>

@@ -43,6 +43,7 @@ class ModelDownloadService : Service() {
         private const val NOTIFICATION_PROGRESS_ID = 7101
 
         private const val ACTION_START_CATALOG = "com.localgem.app.action.START_CATALOG"
+        private const val ACTION_START_SD_CATALOG = "com.localgem.app.action.START_SD_CATALOG"
         private const val ACTION_START_CUSTOM = "com.localgem.app.action.START_CUSTOM"
         private const val ACTION_PAUSE = "com.localgem.app.action.PAUSE"
         private const val ACTION_PAUSE_ALL = "com.localgem.app.action.PAUSE_ALL"
@@ -58,6 +59,14 @@ class ModelDownloadService : Service() {
             val intent = Intent(context, ModelDownloadService::class.java).apply {
                 action = ACTION_START_CATALOG
                 putExtra(EXTRA_CATALOG_ID, catalogId)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun startSdCatalogDownload(context: Context, sdCatalogId: String) {
+            val intent = Intent(context, ModelDownloadService::class.java).apply {
+                action = ACTION_START_SD_CATALOG
+                putExtra(EXTRA_CATALOG_ID, sdCatalogId)
             }
             ContextCompat.startForegroundService(context, intent)
         }
@@ -109,6 +118,17 @@ class ModelDownloadService : Service() {
                 if (model != null) {
                     startForegroundSafely(buildProgressNotification("İndirme başlatılıyor: ${model.defaultEmoji} ${model.defaultNickname}", 0, indeterminate = true))
                     launchCatalogDownload(model)
+                } else {
+                    stopIfIdle()
+                }
+            }
+
+            ACTION_START_SD_CATALOG -> {
+                val sdId = intent.getStringExtra(EXTRA_CATALOG_ID)
+                val sdModel = com.localgem.app.image.ImageModelCatalog.models.find { it.id == sdId }
+                if (sdModel != null) {
+                    startForegroundSafely(buildProgressNotification("Görsel modeli indiriliyor: ${sdModel.emoji} ${sdModel.displayName}", 0, indeterminate = true))
+                    launchSdCatalogDownload(sdModel)
                 } else {
                     stopIfIdle()
                 }
@@ -195,6 +215,39 @@ class ModelDownloadService : Service() {
                 }
             } finally {
                 activeIds.remove(model.id)
+                stopIfIdle()
+            }
+        }
+    }
+
+    private fun launchSdCatalogDownload(sdModel: com.localgem.app.image.ImageCatalogModel) {
+        if (!activeIds.add(sdModel.id)) return
+        acquireLocks()
+        scope.launch {
+            try {
+                val result = app.downloader.downloadFile(
+                    id = sdModel.id,
+                    title = "${sdModel.emoji} ${sdModel.displayName}",
+                    url = sdModel.downloadUrl,
+                    fileName = sdModel.fileName,
+                    expectedSizeBytes = sdModel.fileSizeBytes,
+                    targetDir = app.cloudImageClient.sdModelsDir()
+                )
+                result.onSuccess {
+                    postCompletionNotification(
+                        "${sdModel.emoji} ${sdModel.displayName} hazır!",
+                        "Görsel Stüdyo ✨ ekranında çevrimdışı görsel üretebilirsiniz."
+                    )
+                }.onFailure { err ->
+                    if (err !is kotlinx.coroutines.CancellationException) {
+                        postCompletionNotification(
+                            "Görsel modeli indirilemedi: ${sdModel.displayName}",
+                            err.message ?: "Bağlantı kesildi — kaldığı yerden devam edebilirsiniz."
+                        )
+                    }
+                }
+            } finally {
+                activeIds.remove(sdModel.id)
                 stopIfIdle()
             }
         }

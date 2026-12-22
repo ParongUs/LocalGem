@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "LocalGem"
-include(":app")
+include(":app", ":sdengine")

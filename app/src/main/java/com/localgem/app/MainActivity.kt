@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import com.localgem.app.ui.AppScreen
 import com.localgem.app.ui.MainViewModel
 import com.localgem.app.ui.screens.ChatScreen
+import com.localgem.app.ui.screens.DreamStudioScreen
 import com.localgem.app.ui.screens.ModelHubScreen
 import com.localgem.app.ui.screens.SafetyScreen
 import com.localgem.app.ui.theme.LocalGemTheme
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
+            val dreamState by viewModel.dreamState.collectAsState()
             val settings by viewModel.settings.collectAsState()
             val messages by viewModel.activeMessages.collectAsState()
             val sessions by viewModel.sessions.collectAsState()
@@ -89,6 +91,8 @@ class MainActivity : ComponentActivity() {
                             installedProfiles = profiles,
                             apiProviders = apiProviders,
                             loadedModelPath = engineState.loadedModelPath,
+                            webAccessMode = settings.webAccessMode,
+                            onCycleWebMode = viewModel::cycleWebAccessMode,
                             onSendMessage = viewModel::sendMessage,
                             onStopGeneration = viewModel::stopGeneration,
                             onNewChat = viewModel::startNewChat,
@@ -122,6 +126,23 @@ class MainActivity : ComponentActivity() {
                             onCloneProfile = viewModel::cloneProfileWithNickname,
                             onDeleteProfile = viewModel::deleteProfile,
                             onUnloadModel = viewModel::unloadModelNow
+                        )
+
+                        AppScreen.DREAM_STUDIO -> DreamStudioScreen(
+                            dreamState = dreamState,
+                            downloads = downloads,
+                            bannerMessageTr = uiState.bannerMessageTr,
+                            onDismissBanner = viewModel::dismissBanner,
+                            onBack = { viewModel.navigateTo(AppScreen.CHAT) },
+                            onSelectBackend = viewModel::selectDreamBackend,
+                            onSelectLocalModelPath = viewModel::selectDreamLocalModel,
+                            onGenerate = viewModel::generateDreamImage,
+                            onCancelGeneration = viewModel::cancelDreamGeneration,
+                            onDownloadSdModel = viewModel::downloadSdModel,
+                            onPauseDownload = viewModel::pauseDownload,
+                            onImportLocalSdModel = viewModel::importLocalSdModel,
+                            onSaveToGallery = viewModel::saveDreamToGallery,
+                            onDeleteImage = viewModel::deleteDreamImage
                         )
 
                         AppScreen.SAFETY -> SafetyScreen(

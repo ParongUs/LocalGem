@@ -14,8 +14,8 @@ android {
         applicationId = "com.localgem.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.0-mi13pro"
+        versionCode = 4
+        versionName = "1.2.0-mi13pro"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -92,6 +92,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":sdengine"))
+
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
 

@@ -6,8 +6,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.localgem.app.safety.DeviceGuard
+import com.localgem.app.web.WebAccessMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -21,7 +23,8 @@ data class AppSettings(
     val autoUnloadMinutes: Int = 3,
     val useTempRootGuards: Boolean = true,
     val autoRouterEnabled: Boolean = true,
-    val darkTheme: Boolean = true
+    val darkTheme: Boolean = true,
+    val webAccessMode: WebAccessMode = WebAccessMode.AUTO
 ) {
     fun toSafetyPolicy(): DeviceGuard.SafetyPolicy = DeviceGuard.SafetyPolicy(
         systemReserveMb = systemReserveMb,
@@ -42,9 +45,12 @@ class SettingsStore(private val context: Context) {
         val USE_TEMP_ROOT_GUARDS = booleanPreferencesKey("use_temp_root_guards")
         val AUTO_ROUTER_ENABLED = booleanPreferencesKey("auto_router_enabled")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
+        val WEB_ACCESS_MODE = stringPreferencesKey("web_access_mode")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { p ->
+        val modeRaw = p[Keys.WEB_ACCESS_MODE]
+        val webMode = WebAccessMode.entries.find { it.name == modeRaw } ?: WebAccessMode.AUTO
         AppSettings(
             systemReserveMb = p[Keys.SYSTEM_RESERVE_MB] ?: 2800L,
             maxThreads = p[Keys.MAX_THREADS] ?: 4,
@@ -53,7 +59,8 @@ class SettingsStore(private val context: Context) {
             autoUnloadMinutes = p[Keys.AUTO_UNLOAD_MIN] ?: 3,
             useTempRootGuards = p[Keys.USE_TEMP_ROOT_GUARDS] ?: true,
             autoRouterEnabled = p[Keys.AUTO_ROUTER_ENABLED] ?: true,
-            darkTheme = p[Keys.DARK_THEME] ?: true
+            darkTheme = p[Keys.DARK_THEME] ?: true,
+            webAccessMode = webMode
         )
     }
 
@@ -87,5 +94,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun updateDarkTheme(dark: Boolean) {
         context.dataStore.edit { it[Keys.DARK_THEME] = dark }
+    }
+
+    suspend fun updateWebAccessMode(mode: WebAccessMode) {
+        context.dataStore.edit { it[Keys.WEB_ACCESS_MODE] = mode.name }
     }
 }

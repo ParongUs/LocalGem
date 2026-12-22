@@ -1,5 +1,7 @@
 package com.localgem.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -38,7 +40,9 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.DrawerValue
@@ -69,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +92,9 @@ import com.localgem.app.ui.components.MarkdownMessageText
 import com.localgem.app.ui.components.ThinkingAccordion
 import com.localgem.app.ui.components.splitThinkTags
 import com.localgem.app.ui.theme.GeminiColors
+import com.localgem.app.web.WebAccessMode
+import com.localgem.app.web.WebResearchEngine
+import com.localgem.app.web.WebSource
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -99,6 +107,8 @@ fun ChatScreen(
     installedProfiles: List<AiProfileEntity>,
     apiProviders: List<com.localgem.app.data.ApiProviderEntity>,
     loadedModelPath: String?,
+    webAccessMode: WebAccessMode,
+    onCycleWebMode: () -> Unit,
     onSendMessage: (String) -> Unit,
     onStopGeneration: () -> Unit,
     onNewChat: () -> Unit,
@@ -160,6 +170,10 @@ fun ChatScreen(
                 },
                 onOpenApis = {
                     onNavigate(AppScreen.MODEL_HUB, 1)
+                    scope.launch { drawerState.close() }
+                },
+                onOpenDream = {
+                    onNavigate(AppScreen.DREAM_STUDIO, null)
                     scope.launch { drawerState.close() }
                 },
                 onOpenSafety = {
@@ -245,6 +259,7 @@ fun ChatScreen(
                                     routingBadge = msg.routingBadge,
                                     thinkingText = msg.thinkingContent,
                                     content = msg.content,
+                                    webSources = remember(msg.webSourcesJson) { WebResearchEngine.deserializeSources(msg.webSourcesJson) },
                                     tokensPerSec = msg.tokensPerSec,
                                     isStreaming = false
                                 )
@@ -267,6 +282,7 @@ fun ChatScreen(
                                         routingBadge = uiState.activeRoutingBadge,
                                         thinkingText = thinking.ifBlank { null },
                                         content = visible,
+                                        webSources = uiState.activeWebSources,
                                         tokensPerSec = null,
                                         isStreaming = true
                                     )
@@ -284,6 +300,9 @@ fun ChatScreen(
                 isGenerating = uiState.isGenerating || uiState.isLoadingModel,
                 isAutoRouter = pinnedProfile == null,
                 activeLabel = pinnedProfile?.let { "${it.emoji} ${it.nickname}" } ?: "Otomatik",
+                webAccessMode = webAccessMode,
+                onCycleWebMode = onCycleWebMode,
+                onOpenDream = { onNavigate(AppScreen.DREAM_STUDIO, null) },
                 onToggleModelSheet = { showModelSheet = true },
                 onSend = {
                     val toSend = inputText.trim()
@@ -604,10 +623,12 @@ private fun AssistantMessageView(
     routingBadge: String?,
     thinkingText: String?,
     content: String,
+    webSources: List<WebSource>,
     tokensPerSec: Float?,
     isStreaming: Boolean
 ) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -661,6 +682,58 @@ private fun AssistantMessageView(
             )
         }
 
+        if (webSources.isNotEmpty()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(webSources) { src ->
+                    val host = remember(src.url) {
+                        runCatching { Uri.parse(src.url).host?.removePrefix("www.") ?: src.url }.getOrDefault(src.url)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 220.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, GeminiColors.SparkleBlue.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .clickable {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src.url)))
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Language,
+                            contentDescription = null,
+                            tint = GeminiColors.SparkleBlue,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Column {
+                            Text(
+                                text = src.title,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = host,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (!isStreaming && content.isNotBlank()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -679,7 +752,7 @@ private fun AssistantMessageView(
                 }
                 if (tokensPerSec != null && tokensPerSec > 0.1f) {
                     Text(
-                        text = String.format("%.1f tok/sn · Yerel", tokensPerSec),
+                        text = String.format("%.1f tok/sn", tokensPerSec),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -725,6 +798,9 @@ private fun GeminiComposerBar(
     isGenerating: Boolean,
     isAutoRouter: Boolean,
     activeLabel: String,
+    webAccessMode: WebAccessMode,
+    onCycleWebMode: () -> Unit,
+    onOpenDream: () -> Unit,
     onToggleModelSheet: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit
@@ -758,7 +834,7 @@ private fun GeminiComposerBar(
                 decorationBox = { inner ->
                     if (text.isEmpty()) {
                         Text(
-                            text = "LocalGem'e sor...",
+                            text = "LocalGem'e sor, link yapıştır veya /ciz yaz...",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -769,7 +845,8 @@ private fun GeminiComposerBar(
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 // Auto / Nicknamed AI quick pill
                 Row(
@@ -792,7 +869,61 @@ private fun GeminiComposerBar(
                     Text(
                         text = activeLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Live Internet Access Toggle Pill (Oto / Açık / Kapalı)
+                val webTint = when (webAccessMode) {
+                    WebAccessMode.ALWAYS -> GeminiColors.SafeGreen
+                    WebAccessMode.AUTO -> GeminiColors.SparkleBlue
+                    WebAccessMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val webBg = when (webAccessMode) {
+                    WebAccessMode.ALWAYS -> GeminiColors.SafeGreen.copy(alpha = 0.16f)
+                    WebAccessMode.AUTO -> GeminiColors.SparkleBlue.copy(alpha = 0.16f)
+                    WebAccessMode.OFF -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(webBg)
+                        .border(1.dp, webTint.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .clickable { onCycleWebMode() }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Language,
+                        contentDescription = "İnternet erişimi",
+                        tint = webTint,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = webAccessMode.shortTr,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = webTint
+                    )
+                }
+
+                // Dream Studio ✨ quick button
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(GeminiColors.SparklePurple.copy(alpha = 0.16f))
+                        .border(1.dp, GeminiColors.SparklePurple.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .clickable { onOpenDream() }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = "Görsel Stüdyo",
+                        tint = GeminiColors.SparklePurple,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
@@ -1015,6 +1146,7 @@ private fun GeminiDrawerContent(
     onDeleteSession: (String) -> Unit,
     onOpenModels: () -> Unit,
     onOpenApis: () -> Unit,
+    onOpenDream: () -> Unit,
     onOpenSafety: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -1055,6 +1187,13 @@ private fun GeminiDrawerContent(
             )
 
             Spacer(Modifier.height(8.dp))
+
+            NavigationDrawerItem(
+                label = { Text("Görsel Stüdyo (Dream ✨)") },
+                icon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                selected = false,
+                onClick = onOpenDream
+            )
 
             NavigationDrawerItem(
                 label = { Text("Ücretsiz API Anahtarları") },

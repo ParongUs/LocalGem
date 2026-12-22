@@ -218,6 +218,56 @@ class LocalGemCoreTest {
         assertTrue(decision.selectedProfile.isCloudApi())
     }
 
+    @Test
+    fun webResearchEngine_detectsTurkishLiveQueriesAndUrls() {
+        assertTrue(com.localgem.app.web.WebResearchEngine.shouldSearchWeb("Bugün dolar ve euro kaç TL?"))
+        assertTrue(com.localgem.app.web.WebResearchEngine.shouldSearchWeb("Şu sayfayı özetle: https://github.com/ggml-org/llama.cpp"))
+        assertTrue(com.localgem.app.web.WebResearchEngine.shouldSearchWeb("Son dakika haberler neler?"))
+        assertFalse(com.localgem.app.web.WebResearchEngine.shouldSearchWeb("Selam naber?"))
+        assertEquals(
+            listOf("https://example.com/docs"),
+            com.localgem.app.web.WebResearchEngine.extractUrls("Buna bak: https://example.com/docs.")
+        )
+    }
+
+    @Test
+    fun webResearchEngine_parsesDuckDuckGoHtmlAndRoundtripsSources() {
+        val sampleHtml = """
+            <div class="result">
+              <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fhaber&rut=abc">Güncel Haber Başlığı</a>
+              <a class="result__snippet">Bu <b>canlı</b> bir test özetidir &amp; günceldir.</a>
+            </div>
+        """.trimIndent()
+        val parsed = com.localgem.app.web.WebResearchEngine.parseDuckDuckGoHtml(sampleHtml, limit = 3)
+        assertEquals(1, parsed.size)
+        assertEquals("https://example.org/haber", parsed.first().url)
+        assertEquals("Güncel Haber Başlığı", parsed.first().title)
+        assertTrue(parsed.first().snippet.contains("canlı"))
+
+        val json = com.localgem.app.web.WebResearchEngine.serializeSources(parsed)
+        val restored = com.localgem.app.web.WebResearchEngine.deserializeSources(json)
+        assertEquals(1, restored.size)
+        assertEquals("https://example.org/haber", restored.first().url)
+    }
+
+    @Test
+    fun webResearchEngine_stripsScriptsAndStylesCleanly() {
+        val raw = "<html><head><style>body{color:red}</style></head><body><script>alert(1)</script><p>Merhaba Dünya &amp; AI</p></body></html>"
+        val clean = com.localgem.app.web.WebResearchEngine.extractReadableTextFromHtml(raw)
+        assertEquals("Merhaba Dünya & AI", clean)
+    }
+
+    @Test
+    fun imageModelCatalog_allVerifiedAndFitMi13Pro() {
+        val models = com.localgem.app.image.ImageModelCatalog.models
+        assertTrue(models.size >= 4)
+        models.forEach { m ->
+            assertTrue(m.downloadUrl.startsWith("https://huggingface.co/"))
+            assertTrue(m.downloadUrl.contains(".gguf"))
+            assertTrue("SD model must fit comfortably in Mi 13 Pro RAM (<3.2 GB)", m.fileSizeBytes < 3_200_000_000L)
+        }
+    }
+
     private fun fakeProfile(
         id: String,
         nickname: String,

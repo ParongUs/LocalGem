@@ -105,5 +105,6 @@ data class ChatMessageEntity(
     val modelEmoji: String? = null,
     val routingBadge: String? = null,
     val tokensPerSec: Float? = null,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val webSourcesJson: String? = null
 )

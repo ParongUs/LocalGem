@@ -5,7 +5,10 @@ import com.localgem.app.cloud.CloudApiClient
 import com.localgem.app.data.LocalGemDatabase
 import com.localgem.app.data.SettingsStore
 import com.localgem.app.engine.LlmEngineClient
+import com.localgem.app.image.CloudImageClient
+import com.localgem.app.image.SdEngineClient
 import com.localgem.app.models.ModelDownloader
+import com.localgem.app.web.WebResearchEngine
 
 class LocalGemApp : Application() {
 
@@ -24,6 +27,15 @@ class LocalGemApp : Application() {
     lateinit var cloudApiClient: CloudApiClient
         private set
 
+    lateinit var webResearchEngine: WebResearchEngine
+        private set
+
+    lateinit var sdEngineClient: SdEngineClient
+        private set
+
+    lateinit var cloudImageClient: CloudImageClient
+        private set
+
     override fun onCreate() {
         super.onCreate()
         database = LocalGemDatabase.getInstance(this)
@@ -31,5 +43,8 @@ class LocalGemApp : Application() {
         downloader = ModelDownloader(this)
         engineClient = LlmEngineClient(this)
         cloudApiClient = CloudApiClient()
+        webResearchEngine = WebResearchEngine()
+        sdEngineClient = SdEngineClient(this)
+        cloudImageClient = CloudImageClient(this)
     }
 }

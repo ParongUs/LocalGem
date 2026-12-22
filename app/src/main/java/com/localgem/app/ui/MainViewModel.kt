@@ -24,6 +24,9 @@ import com.localgem.app.safety.TempRootHelper
 import com.localgem.app.safety.TempRootStatus
 import com.localgem.app.safety.ThermalState
 import com.localgem.app.ui.components.splitThinkTags
+import com.localgem.app.web.WebAccessMode
+import com.localgem.app.web.WebResearchEngine
+import com.localgem.app.web.WebSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -42,8 +45,29 @@ import java.io.File
 import java.util.UUID
 
 enum class AppScreen {
-    CHAT, MODEL_HUB, SAFETY
+    CHAT, MODEL_HUB, DREAM_STUDIO, SAFETY
 }
+
+enum class DreamBackend(val labelTr: String) {
+    LOCAL_SD("📱 Yerel Offline (SD.cpp)"),
+    CLOUD_FLUX("☁️ Ücretsiz FLUX"),
+    CLOUD_TURBO("⚡ Ücretsiz Turbo")
+}
+
+data class DreamUiState(
+    val selectedBackend: DreamBackend = DreamBackend.CLOUD_FLUX,
+    val localSdModels: List<File> = emptyList(),
+    val selectedLocalModelPath: String? = null,
+    val isGenerating: Boolean = false,
+    val currentStep: Int = 0,
+    val totalSteps: Int = 0,
+    val statusTextTr: String? = null,
+    val previewImagePath: String? = null,
+    val previewTick: Long = 0L,
+    val currentImagePath: String? = null,
+    val lastPrompt: String = "",
+    val savedImages: List<File> = emptyList()
+)
 
 data class ChatUiState(
     val currentScreen: AppScreen = AppScreen.CHAT,
@@ -56,6 +80,7 @@ data class ChatUiState(
     val streamingRawText: String = "",
     val activeGeneratingProfile: AiProfileEntity? = null,
     val activeRoutingBadge: String? = null,
+    val activeWebSources: List<WebSource> = emptyList(),
     val bannerMessageTr: String? = null,
     val telemetry: DeviceTelemetry? = null,
     val tempRootStatus: TempRootStatus = TempRootStatus(false, false, "Denetleniyor..."),
@@ -73,9 +98,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val downloader = app.downloader
     private val engineClient = app.engineClient
     private val cloudApiClient = app.cloudApiClient
+    private val webResearchEngine = app.webResearchEngine
+    private val sdEngineClient = app.sdEngineClient
+    private val cloudImageClient = app.cloudImageClient
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    private val _dreamState = MutableStateFlow(DreamUiState())
+    val dreamState: StateFlow<DreamUiState> = _dreamState.asStateFlow()
 
     val settings: StateFlow<AppSettings> = settingsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -101,6 +132,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var generationJob: Job? = null
+    private var dreamJob: Job? = null
     private var idleUnloadJob: Job? = null
     private var lastEngineSessionId: String? = null
     private var lastEngineProfileId: String? = null
@@ -109,6 +141,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         startTelemetryLoop()
         probeTempRoot()
         observeEngineRecovery()
+        refreshDreamAssets()
+        viewModelScope.launch {
+            downloads.collect { map ->
+                if (map.values.any { it.status == com.localgem.app.models.DownloadStatus.COMPLETED }) {
+                    refreshDreamAssets()
+                }
+            }
+        }
     }
 
     private fun probeTempRoot() {
@@ -246,6 +286,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val prompt = rawPrompt.trim()
         if (prompt.isEmpty() || _uiState.value.isGenerating || _uiState.value.isLoadingModel) return
 
+        // Quick slash shortcut to jump into Dream Studio ✨ directly from chat!
+        if (prompt.startsWith("/ciz ", ignoreCase = true) || prompt.startsWith("/resim ", ignoreCase = true)) {
+            val imgPrompt = prompt.substringAfter(' ').trim()
+            if (imgPrompt.isNotEmpty()) {
+                _dreamState.update { it.copy(lastPrompt = imgPrompt) }
+                navigateTo(AppScreen.DREAM_STUDIO)
+                generateDreamImage(imgPrompt, "blurry, low quality, deformed, watermark", 512, 512, 4, 1.0f, -1L, "euler_a")
+                return
+            }
+        }
+
         val profiles = getUsableProfiles()
         if (profiles.isEmpty()) {
             _uiState.update {
@@ -328,16 +379,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 updatedAt = now
             )
 
+            // 2.5. Live Internet Research (works for BOTH Cloud APIs and Local GGUF models!)
+            val webMode = curSettings.webAccessMode
+            var effectiveUserPrompt = prompt
+            var webSources: List<WebSource> = emptyList()
+            var effectiveRoutingBadge = routingBadge
+
+            if (webMode != WebAccessMode.OFF) {
+                val shouldCheck = webMode == WebAccessMode.ALWAYS || WebResearchEngine.shouldSearchWeb(prompt)
+                if (shouldCheck) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingModel = true,
+                            activeGeneratingProfile = chosenProfile,
+                            activeRoutingBadge = routingBadge,
+                            activeWebSources = emptyList(),
+                            statusTextTr = "🌐 İnternette güncel bilgiler araştırılıyor..."
+                        )
+                    }
+                    val research = webResearchEngine.researchForPrompt(
+                        userPrompt = prompt,
+                        mode = webMode,
+                        isCloudApi = chosenProfile.isCloudApi()
+                    )
+                    if (research != null && research.sources.isNotEmpty()) {
+                        webSources = research.sources
+                        effectiveUserPrompt = "${research.contextBlock}\n\nKullanıcı sorusu:\n$prompt"
+                        effectiveRoutingBadge = "$routingBadge · 🌐 ${webSources.size} kaynak"
+                    }
+                }
+            }
+            val webSourcesJson = if (webSources.isNotEmpty()) WebResearchEngine.serializeSources(webSources) else null
+
             // 3A. Branch: CLOUD API STREAMING (0 MB local RAM, instant response!)
             if (chosenProfile.isCloudApi()) {
                 val provider = apiProviders.value.find { it.id == chosenProfile.apiProviderId }
                 if (provider == null || provider.apiKey.isBlank()) {
                     _uiState.update {
-                        it.copy(bannerMessageTr = "${chosenProfile.nickname} için bağlı API anahtarı bulunamadı.")
+                        it.copy(
+                            isLoadingModel = false,
+                            statusTextTr = null,
+                            bannerMessageTr = "${chosenProfile.nickname} için bağlı API anahtarı bulunamadı."
+                        )
                     }
                     return@launch
                 }
 
+                val cloudBadge = "$effectiveRoutingBadge · ${provider.displayName}"
                 _uiState.update {
                     it.copy(
                         isLoadingModel = false,
@@ -345,7 +433,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         statusTextTr = null,
                         streamingRawText = "",
                         activeGeneratingProfile = chosenProfile,
-                        activeRoutingBadge = "$routingBadge · ${provider.displayName}"
+                        activeRoutingBadge = cloudBadge,
+                        activeWebSources = webSources
                     )
                 }
 
@@ -355,7 +444,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     modelId = chosenProfile.remoteModelId.orEmpty(),
                     systemPrompt = chosenProfile.systemPrompt,
                     history = historyBefore,
-                    userPrompt = prompt,
+                    userPrompt = effectiveUserPrompt,
                     temperature = chosenProfile.temperature,
                     topP = chosenProfile.topP,
                     maxTokens = chosenProfile.maxTokens.coerceAtLeast(2048)
@@ -365,7 +454,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         rawBuffer = rawBuffer,
                         sessionId = sessionId,
                         chosenProfile = chosenProfile,
-                        routingBadge = "$routingBadge · ${provider.displayName}"
+                        routingBadge = cloudBadge,
+                        webSourcesJson = webSourcesJson
                     )
                 }
                 return@launch
@@ -378,7 +468,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isLoadingModel = true,
                         activeGeneratingProfile = chosenProfile,
-                        activeRoutingBadge = routingBadge,
+                        activeRoutingBadge = effectiveRoutingBadge,
+                        activeWebSources = webSources,
                         statusTextTr = "${chosenProfile.emoji} ${chosenProfile.nickname} güvenli bellek kontrolü yapılıyor..."
                     )
                 }
@@ -400,6 +491,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             isLoadingModel = false,
                             statusTextTr = null,
+                            activeWebSources = emptyList(),
                             bannerMessageTr = memCheck.reasonTr
                         )
                     }
@@ -428,6 +520,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             isLoadingModel = false,
                             statusTextTr = null,
+                            activeWebSources = emptyList(),
                             bannerMessageTr = "Model yüklenemedi (kod: $rc). Dosya bozuk veya RAM yetersiz olabilir."
                         )
                     }
@@ -451,14 +544,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     statusTextTr = null,
                     streamingRawText = "",
                     activeGeneratingProfile = chosenProfile,
-                    activeRoutingBadge = routingBadge
+                    activeRoutingBadge = effectiveRoutingBadge,
+                    activeWebSources = webSources
                 )
             }
 
             val rawBuffer = StringBuilder()
             engineClient.streamReply(
                 systemPrompt = chosenProfile.systemPrompt,
-                userPrompt = prompt,
+                userPrompt = effectiveUserPrompt,
                 temperature = chosenProfile.temperature,
                 topP = chosenProfile.topP,
                 repeatPenalty = chosenProfile.repeatPenalty,
@@ -470,7 +564,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rawBuffer = rawBuffer,
                     sessionId = sessionId,
                     chosenProfile = chosenProfile,
-                    routingBadge = routingBadge
+                    routingBadge = effectiveRoutingBadge,
+                    webSourcesJson = webSourcesJson
                 )
             }
         }
@@ -481,7 +576,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         rawBuffer: StringBuilder,
         sessionId: String,
         chosenProfile: AiProfileEntity,
-        routingBadge: String
+        routingBadge: String,
+        webSourcesJson: String?
     ) {
         when (event) {
             is StreamEvent.Token -> {
@@ -498,6 +594,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         streamingRawText = "",
                         activeGeneratingProfile = null,
                         activeRoutingBadge = null,
+                        activeWebSources = emptyList(),
                         bannerMessageTr = event.message
                     )
                 }
@@ -519,7 +616,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         modelEmoji = chosenProfile.emoji,
                         routingBadge = routingBadge,
                         tokensPerSec = event.tokensPerSec,
-                        timestamp = System.currentTimeMillis()
+                        timestamp = System.currentTimeMillis(),
+                        webSourcesJson = webSourcesJson
                     )
                 )
                 _uiState.update {
@@ -527,7 +625,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isGenerating = false,
                         streamingRawText = "",
                         activeGeneratingProfile = null,
-                        activeRoutingBadge = null
+                        activeRoutingBadge = null,
+                        activeWebSources = emptyList()
                     )
                 }
                 if (!chosenProfile.isCloudApi()) {
@@ -825,6 +924,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoUnloadMinutes(min: Int) = viewModelScope.launch { settingsStore.updateAutoUnloadMinutes(min) }
     fun setTempRootGuards(enabled: Boolean) = viewModelScope.launch { settingsStore.updateTempRootGuards(enabled) }
     fun setDarkTheme(dark: Boolean) = viewModelScope.launch { settingsStore.updateDarkTheme(dark) }
+    fun cycleWebAccessMode() = viewModelScope.launch {
+        val next = settings.value.webAccessMode.next()
+        settingsStore.updateWebAccessMode(next)
+        _uiState.update { it.copy(bannerMessageTr = "İnternet erişimi: ${next.labelTr}") }
+    }
 
     fun triggerManualCacheDrop() {
         viewModelScope.launch {
@@ -842,4 +946,217 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun recheckTempRoot() = probeTempRoot()
+
+    // --- LocalGem Dream ✨ (Local Stable Diffusion + Cloud FLUX Image Studio) ---
+
+    fun refreshDreamAssets() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sdFiles = cloudImageClient.listLocalSdModels()
+            val images = cloudImageClient.listSavedImages()
+            _dreamState.update { cur ->
+                val chosenPath = cur.selectedLocalModelPath?.takeIf { File(it).exists() }
+                    ?: sdFiles.firstOrNull()?.absolutePath
+                val autoBackend = if (cur.selectedBackend == DreamBackend.CLOUD_FLUX && sdFiles.isNotEmpty() && cur.currentImagePath == null) {
+                    DreamBackend.LOCAL_SD
+                } else {
+                    cur.selectedBackend
+                }
+                cur.copy(
+                    localSdModels = sdFiles,
+                    selectedLocalModelPath = chosenPath,
+                    selectedBackend = autoBackend,
+                    savedImages = images,
+                    currentImagePath = cur.currentImagePath?.takeIf { File(it).exists() } ?: images.firstOrNull()?.absolutePath
+                )
+            }
+        }
+    }
+
+    fun selectDreamBackend(backend: DreamBackend) {
+        _dreamState.update { it.copy(selectedBackend = backend) }
+    }
+
+    fun selectDreamLocalModel(path: String) {
+        _dreamState.update { it.copy(selectedLocalModelPath = path) }
+    }
+
+    fun downloadSdModel(model: com.localgem.app.image.ImageCatalogModel) {
+        ModelDownloadService.startSdCatalogDownload(app, model.id)
+        _uiState.update {
+            it.copy(bannerMessageTr = "${model.emoji} ${model.displayName} arkaplanda indiriliyor — bildirimden takip edebilirsiniz.")
+        }
+    }
+
+    fun importLocalSdModel(uri: Uri, displayFileName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(bannerMessageTr = "SD görsel modeli içe aktarılıyor...") }
+            try {
+                val safeName = displayFileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val dest = File(cloudImageClient.sdModelsDir(), safeName)
+                app.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
+                }
+                refreshDreamAssets()
+                _dreamState.update {
+                    it.copy(selectedLocalModelPath = dest.absolutePath, selectedBackend = DreamBackend.LOCAL_SD)
+                }
+                _uiState.update { it.copy(bannerMessageTr = "${dest.name} eklendi ve yerel çizime hazır!") }
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(bannerMessageTr = "SD modeli aktarılamadı: ${t.message}") }
+            }
+        }
+    }
+
+    fun generateDreamImage(
+        prompt: String,
+        negativePrompt: String,
+        width: Int,
+        height: Int,
+        steps: Int,
+        cfgScale: Float,
+        seed: Long,
+        sampler: String
+    ) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isEmpty() || _dreamState.value.isGenerating) return
+
+        dreamJob?.cancel()
+        dreamJob = viewModelScope.launch {
+            val backend = _dreamState.value.selectedBackend
+            _dreamState.update {
+                it.copy(
+                    isGenerating = true,
+                    lastPrompt = cleanPrompt,
+                    currentStep = 0,
+                    totalSteps = if (backend == DreamBackend.LOCAL_SD) steps else 0,
+                    previewImagePath = null,
+                    statusTextTr = if (backend == DreamBackend.LOCAL_SD) "Yerel SD motoru hazırlanıyor..." else "Ücretsiz bulut modeli görseli çiziyor..."
+                )
+            }
+
+            if (backend != DreamBackend.LOCAL_SD) {
+                val cloudModel = if (backend == DreamBackend.CLOUD_FLUX) "flux" else "turbo"
+                val res = cloudImageClient.generatePollinations(cleanPrompt, cloudModel, width, height, seed)
+                res.onSuccess { file ->
+                    refreshDreamAssets()
+                    _dreamState.update {
+                        it.copy(
+                            isGenerating = false,
+                            statusTextTr = null,
+                            currentImagePath = file.absolutePath
+                        )
+                    }
+                }.onFailure { err ->
+                    _dreamState.update { it.copy(isGenerating = false, statusTextTr = null) }
+                    _uiState.update { it.copy(bannerMessageTr = err.message ?: "Bulut görsel üretilemedi.") }
+                }
+                return@launch
+            }
+
+            // LOCAL OFFLINE STABLE DIFFUSION (.gguf / .safetensors) WITH MI 13 PRO SAFETY:
+            val modelPath = _dreamState.value.selectedLocalModelPath
+            if (modelPath.isNullOrBlank() || !File(modelPath).exists()) {
+                _dreamState.update { it.copy(isGenerating = false, statusTextTr = null) }
+                _uiState.update { it.copy(bannerMessageTr = "Lütfen önce SD Modeller sekmesinden bir yerel SD modeli indirin veya Bulut FLUX seçin.") }
+                return@launch
+            }
+
+            val curSettings = settings.value
+            val telemetry = DeviceGuard.readTelemetry(app, curSettings.toSafetyPolicy())
+            if (telemetry.thermalState == ThermalState.CRITICAL) {
+                _dreamState.update { it.copy(isGenerating = false, statusTextTr = null) }
+                _uiState.update { it.copy(bannerMessageTr = "Cihaz sıcaklığı yüksek (${String.format("%.1f", telemetry.batteryTempC)}°C). Lütfen soğumasını bekleyin veya Bulut FLUX seçin.") }
+                return@launch
+            }
+
+            // CRITICAL FOR MI 13 PRO 12 GB RAM: Unload local LLM first so LLM + SD never stack in RAM!
+            if (engineState.value.loadedModelPath != null) {
+                _dreamState.update { it.copy(statusTextTr = "RAM korunuyor: Sohbet modeli boşaltılıyor...") }
+                engineClient.unloadModel()
+                lastEngineProfileId = null
+                delay(350L)
+            }
+
+            if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted) {
+                TempRootHelper.dropCleanPageCaches()
+            }
+
+            val outFile = File(cloudImageClient.generatedImagesDir(), "dream_local_${System.currentTimeMillis()}.png")
+            val previewFile = File(cloudImageClient.generatedImagesDir(), "preview_live.png")
+
+            sdEngineClient.generateLocalImage(
+                modelPath = modelPath,
+                prompt = cleanPrompt,
+                negativePrompt = negativePrompt,
+                width = width,
+                height = height,
+                steps = steps,
+                cfgScale = cfgScale,
+                seed = seed,
+                sampler = sampler,
+                nThreads = telemetry.recommendedThreads,
+                outputPngPath = outFile.absolutePath,
+                previewPngPath = previewFile.absolutePath
+            ).collect { ev ->
+                when (ev) {
+                    is com.localgem.app.image.SdEvent.Progress -> {
+                        val stageTr = when (ev.stage) {
+                            "loading" -> "Model ağırlıkları yükleniyor..."
+                            "sampling" -> "Adım ${ev.step} / ${ev.totalSteps.coerceAtLeast(steps)} çiziliyor..."
+                            "decoding" -> "Son görüntü (VAE) işleniyor..."
+                            else -> "İşleniyor (${ev.stage})..."
+                        }
+                        _dreamState.update {
+                            it.copy(
+                                currentStep = ev.step,
+                                totalSteps = ev.totalSteps.coerceAtLeast(steps),
+                                statusTextTr = stageTr,
+                                previewImagePath = ev.previewPath ?: it.previewImagePath,
+                                previewTick = ev.tick
+                            )
+                        }
+                    }
+                    is com.localgem.app.image.SdEvent.Completed -> {
+                        refreshDreamAssets()
+                        val sec = String.format("%.1f sn", ev.elapsedMs / 1000.0)
+                        _dreamState.update {
+                            it.copy(
+                                isGenerating = false,
+                                statusTextTr = null,
+                                previewImagePath = null,
+                                currentImagePath = ev.imagePath
+                            )
+                        }
+                        _uiState.update { it.copy(bannerMessageTr = "Görsel çevrimdışı üretildi ($sec · ${ev.width}×${ev.height}) ✨") }
+                    }
+                    is com.localgem.app.image.SdEvent.Error -> {
+                        _dreamState.update { it.copy(isGenerating = false, statusTextTr = null, previewImagePath = null) }
+                        _uiState.update { it.copy(bannerMessageTr = ev.message) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelDreamGeneration() {
+        sdEngineClient.cancelGeneration()
+        dreamJob?.cancel()
+        _dreamState.update { it.copy(isGenerating = false, statusTextTr = null) }
+    }
+
+    fun saveDreamToGallery(file: File) {
+        viewModelScope.launch {
+            val res = cloudImageClient.saveToPhoneGallery(file)
+            _uiState.update {
+                it.copy(bannerMessageTr = res.getOrElse { e -> e.message ?: "Kaydedilemedi" })
+            }
+        }
+    }
+
+    fun deleteDreamImage(file: File) {
+        viewModelScope.launch(Dispatchers.IO) {
+            file.delete()
+            refreshDreamAssets()
+        }
+    }
 }
