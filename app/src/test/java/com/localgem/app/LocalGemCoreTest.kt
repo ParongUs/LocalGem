@@ -344,6 +344,74 @@ class LocalGemCoreTest {
         assertTrue("qwen-coder" in parsed)
     }
 
+    @Test
+    fun aiProfileOrganizer_filtersByQuerySourceAndAdvancedCategories() {
+        val localUncensored = fakeProfile("u1", "Yunus", 8.0f, 4_447_677_600L, "UNCENSORED,GENERAL")
+        val cloudCoder = AiProfileEntity(
+            id = "c1",
+            catalogId = null,
+            baseModelName = "OpenRouter · qwen3-coder",
+            nickname = "Kod Ustası",
+            emoji = "💻",
+            accentColorHex = 0xFF4285F4,
+            localFilePath = "",
+            fileSizeBytes = 0L,
+            paramBillions = 70.0f,
+            quantLabel = "API",
+            systemPrompt = "Code",
+            categoriesCsv = "CODE,REASONING",
+            sourceType = AiProfileEntity.SOURCE_CLOUD_API,
+            apiProviderId = "or",
+            remoteModelId = "qwen/qwen3-coder:free"
+        )
+        val cloudResearch = AiProfileEntity(
+            id = "r1",
+            catalogId = null,
+            baseModelName = "Google Gemini · gemini-2.5-pro",
+            nickname = "Araştırmacı",
+            emoji = "🌐",
+            accentColorHex = 0xFF4285F4,
+            localFilePath = "",
+            fileSizeBytes = 0L,
+            paramBillions = 70.0f,
+            quantLabel = "API",
+            systemPrompt = "Research",
+            categoriesCsv = "RESEARCH,GENERAL",
+            sourceType = AiProfileEntity.SOURCE_CLOUD_API,
+            apiProviderId = "gem",
+            remoteModelId = "gemini-2.5-pro"
+        )
+        val all = listOf(localUncensored, cloudCoder, cloudResearch)
+
+        // Filter by source
+        assertEquals(2, com.localgem.app.cloud.AiProfileOrganizer.filterProfiles(all, "", com.localgem.app.cloud.AiSourceFilter.CLOUD_API).size)
+        assertEquals(1, com.localgem.app.cloud.AiProfileOrganizer.filterProfiles(all, "", com.localgem.app.cloud.AiSourceFilter.LOCAL_GGUF).size)
+        assertEquals(listOf("u1"), com.localgem.app.cloud.AiProfileOrganizer.filterProfiles(all, "", com.localgem.app.cloud.AiSourceFilter.UNCENSORED).map { it.id })
+
+        // Filter by search query (nickname & category label)
+        assertEquals(listOf("c1"), com.localgem.app.cloud.AiProfileOrganizer.filterProfiles(all, "qwen3").map { it.id })
+        assertEquals(listOf("r1"), com.localgem.app.cloud.AiProfileOrganizer.filterProfiles(all, "araştırma").map { it.id })
+
+        // Filter by advanced category
+        assertEquals(listOf("r1"), com.localgem.app.cloud.AiProfileOrganizer.filterProfiles(all, "", categoryFilter = RouteCategory.RESEARCH).map { it.id })
+
+        // Group by primary category in priority order (UNCENSORED -> CODE -> RESEARCH)
+        val grouped = com.localgem.app.cloud.AiProfileOrganizer.groupByPrimaryCategory(all)
+        assertEquals(
+            listOf(RouteCategory.UNCENSORED, RouteCategory.CODE, RouteCategory.RESEARCH),
+            grouped.keys.toList()
+        )
+    }
+
+    @Test
+    fun autoRouter_classifiesResearchAndUncensoredCategories() {
+        val researchResult = AutoRouter.classifyPrompt("Bu makaleyi özetle, kaynakları karşılaştır ve araştır")
+        assertEquals(RouteCategory.RESEARCH, researchResult.category)
+
+        val uncensoredResult = AutoRouter.classifyPrompt("Sansürsüz ve tarafsız şekilde açık konuş, filtreleme yapma")
+        assertEquals(RouteCategory.UNCENSORED, uncensoredResult.category)
+    }
+
     private fun fakeProfile(
         id: String,
         nickname: String,

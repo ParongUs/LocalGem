@@ -5,6 +5,16 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,12 +30,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,11 +47,17 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddLink
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LibraryAdd
@@ -47,8 +65,11 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -82,6 +103,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.localgem.app.cloud.AiProfileOrganizer
+import com.localgem.app.cloud.AiSourceFilter
 import com.localgem.app.cloud.ApiProviderPreset
 import com.localgem.app.cloud.ApiProviderPresets
 import com.localgem.app.data.AiProfileEntity
@@ -123,6 +146,7 @@ fun ModelHubScreen(
     onUpdateProfile: (AiProfileEntity) -> Unit,
     onCloneProfile: (AiProfileEntity, String, String, String, Set<RouteCategory>) -> Unit,
     onDeleteProfile: (AiProfileEntity, Boolean) -> Unit,
+    onDeleteProfiles: (List<AiProfileEntity>, Boolean) -> Unit,
     onUnloadModel: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -131,6 +155,20 @@ fun ModelHubScreen(
     LaunchedEffect(initialTab) {
         selectedTab = initialTab.coerceIn(0, 2)
     }
+
+    // Tab 0: Advanced Search, Filter, Grouping & Multi-Select Delete state
+    var myAiSearch by remember { mutableStateOf("") }
+    var myAiSourceFilter by remember { mutableStateOf(AiSourceFilter.ALL) }
+    var myAiCategoryFilter by remember { mutableStateOf<RouteCategory?>(null) }
+    var groupByCategory by remember { mutableStateOf(true) }
+    var collapsedCategories by remember { mutableStateOf(setOf<RouteCategory>()) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedProfileIds by remember { mutableStateOf(setOf<String>()) }
+    var pendingDeleteProfiles by remember { mutableStateOf<List<AiProfileEntity>?>(null) }
+
+    // Tab 2: Local Catalog Search & Category Filter
+    var catalogSearch by remember { mutableStateOf("") }
+    var catalogCategoryFilter by remember { mutableStateOf<RouteCategory?>(null) }
 
     var editingProfile by remember { mutableStateOf<AiProfileEntity?>(null) }
     var cloningProfile by remember { mutableStateOf<AiProfileEntity?>(null) }
@@ -158,12 +196,25 @@ fun ModelHubScreen(
         }
     }
 
+    val filteredMyProfiles = remember(installedProfiles, myAiSearch, myAiSourceFilter, myAiCategoryFilter) {
+        AiProfileOrganizer.filterProfiles(
+            profiles = installedProfiles,
+            query = myAiSearch,
+            sourceFilter = myAiSourceFilter,
+            categoryFilter = myAiCategoryFilter
+        )
+    }
+    val groupedMyProfiles = remember(filteredMyProfiles) {
+        AiProfileOrganizer.groupByPrimaryCategory(filteredMyProfiles)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
     ) {
         Row(
             modifier = Modifier
@@ -193,30 +244,36 @@ fun ModelHubScreen(
             }
         }
 
-        if (!bannerMessageTr.isNullOrBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                    .clickable { onDismissBanner() }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = bannerMessageTr,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = s.ok,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+        AnimatedVisibility(
+            visible = !bannerMessageTr.isNullOrBlank(),
+            enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(180))
+        ) {
+            bannerMessageTr?.let { msg ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                        .clickable { onDismissBanner() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = s.ok,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
 
@@ -242,180 +299,544 @@ fun ModelHubScreen(
             )
         }
 
-        when (selectedTab) {
-            // --- TAB 0: MY ACTIVE AI PROFILES (BOTH CLOUD API & LOCAL GGUF) ---
-            0 -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (installedProfiles.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .padding(22.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "hub_tab_transition"
+        ) { activeTab ->
+            when (activeTab) {
+                // --- TAB 0: MY ACTIVE AI PROFILES (SEARCH + ADVANCED FILTERS + GROUPED CATEGORIES + BULK REMOVE) ---
+                0 -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (installedProfiles.isEmpty()) {
+                            item(key = "empty_profiles") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .padding(22.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(s.noAisYetTitle, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        text = s.noAisYetSub,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = { selectedTab = 1 }) {
-                                            Text(if (s.isEnglish) "Add Free API" else "Ücretsiz API Ekle")
-                                        }
-                                        OutlinedButton(onClick = { selectedTab = 2 }) {
-                                            Text(if (s.isEnglish) "Download Local" else "Yerel Model İndir")
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(s.noAisYetTitle, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = s.noAisYetSub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = { selectedTab = 1 }) {
+                                                Text(if (s.isEnglish) "Add Free API" else "Ücretsiz API Ekle")
+                                            }
+                                            OutlinedButton(onClick = { selectedTab = 2 }) {
+                                                Text(if (s.isEnglish) "Download Local" else "Yerel Model İndir")
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
-                    } else {
-                        items(installedProfiles, key = { it.id }) { profile ->
-                            val isLoaded = !profile.isCloudApi() && loadedModelPath == profile.localFilePath
-                            val fileExists = profile.isCloudApi() || File(profile.localFilePath).exists()
-                            InstalledProfileCard(
-                                profile = profile,
-                                isLoaded = isLoaded,
-                                fileExists = fileExists,
-                                onEdit = { editingProfile = profile },
-                                onClone = { cloningProfile = profile },
-                                onUnload = onUnloadModel,
-                                onDelete = { onDeleteProfile(profile, true) }
-                            )
-                        }
-                    }
-                }
-            }
+                        } else {
+                            // Search bar + Filter chips + Grouping & Multi-select bar
+                            item(key = "my_ai_controls") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateContentSize(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = myAiSearch,
+                                        onValueChange = { myAiSearch = it },
+                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(19.dp)) },
+                                        trailingIcon = {
+                                            if (myAiSearch.isNotEmpty()) {
+                                                IconButton(onClick = { myAiSearch = "" }) {
+                                                    Icon(Icons.Rounded.Close, contentDescription = s.close, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        },
+                                        placeholder = {
+                                            Text(
+                                                if (s.isEnglish) "Search AIs by nickname, model, provider..."
+                                                else "AI ara (lakap, model, sağlayıcı, kategori...)"
+                                            )
+                                        },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
 
-            // --- TAB 1: MULTI-API FREE PROVIDERS & LIVE MODEL PICKER ---
-            1 -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (apiProviders.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = String.format(s.savedApiKeysFormat, apiProviders.size),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        items(apiProviders, key = { it.id }) { provider ->
-                            val linkedCount = installedProfiles.count { it.apiProviderId == provider.id }
-                            SavedApiProviderCard(
-                                provider = provider,
-                                linkedModelsCount = linkedCount,
-                                isFetching = fetchingModelsProviderId == provider.id,
-                                onPickModels = { modelPickerProviderId = provider.id },
-                                onAddAllModels = { onAddAllCloudModels(provider, null) },
-                                onRefreshModels = { onFetchProviderModels(provider) },
-                                onEdit = { editingProvider = provider },
-                                onToggleEnabled = { onToggleApiProvider(provider, it) },
-                                onDelete = { onDeleteApiProvider(provider) }
-                            )
-                        }
-                        item {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 4.dp),
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                            )
-                        }
-                    }
+                                    // Source filter chips with live counts
+                                    val apiCount = remember(installedProfiles) { installedProfiles.count { it.isCloudApi() } }
+                                    val localCount = installedProfiles.size - apiCount
+                                    val uncensoredCount = remember(installedProfiles) {
+                                        installedProfiles.count { AiProfileOrganizer.isUncensoredProfile(it) }
+                                    }
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(AiSourceFilter.entries) { src ->
+                                            val count = when (src) {
+                                                AiSourceFilter.ALL -> installedProfiles.size
+                                                AiSourceFilter.CLOUD_API -> apiCount
+                                                AiSourceFilter.LOCAL_GGUF -> localCount
+                                                AiSourceFilter.UNCENSORED -> uncensoredCount
+                                            }
+                                            FilterChip(
+                                                selected = myAiSourceFilter == src,
+                                                onClick = { myAiSourceFilter = src },
+                                                label = { Text("${src.label(s.isEnglish)} ($count)", style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                    }
 
-                    item {
-                        Text(
-                            text = s.addFreeApiHeader,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = s.addFreeApiSub,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                                    // Advanced Category filter chips
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        item {
+                                            FilterChip(
+                                                selected = myAiCategoryFilter == null,
+                                                onClick = { myAiCategoryFilter = null },
+                                                label = { Text(if (s.isEnglish) "All Categories" else "Tüm Kategoriler", style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                        items(RouteCategory.entries) { cat ->
+                                            val catCount = installedProfiles.count {
+                                                cat in it.categories() || (cat == RouteCategory.UNCENSORED && AiProfileOrganizer.isUncensoredProfile(it))
+                                            }
+                                            if (catCount > 0 || myAiCategoryFilter == cat) {
+                                                FilterChip(
+                                                    selected = myAiCategoryFilter == cat,
+                                                    onClick = {
+                                                        myAiCategoryFilter = if (myAiCategoryFilter == cat) null else cat
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            "${cat.emoji} ${cat.shortLabel(s.isEnglish)} ($catCount)",
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
 
-                    items(ApiProviderPresets.presets, key = { it.id }) { preset ->
-                        ApiPresetCard(
-                            preset = preset,
-                            onAddApi = { providerDialogPreset = preset },
-                            onOpenKeyUrl = { url ->
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    // View mode & Multi-Select Removal Toolbar
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = groupByCategory,
+                                            onClick = { groupByCategory = !groupByCategory },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = if (groupByCategory) Icons.Rounded.ViewAgenda else Icons.Rounded.ViewList,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    if (groupByCategory) {
+                                                        if (s.isEnglish) "Categorized" else "Kategorili"
+                                                    } else {
+                                                        if (s.isEnglish) "Flat List" else "Düz Liste"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        )
+                                        FilterChip(
+                                            selected = selectionMode,
+                                            onClick = {
+                                                selectionMode = !selectionMode
+                                                if (!selectionMode) selectedProfileIds = emptySet()
+                                            },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            },
+                                            label = {
+                                                Text(
+                                                    if (s.isEnglish) "Bulk Remove" else "Toplu Kaldır",
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        Text(
+                                            text = "${filteredMyProfiles.size}/${installedProfiles.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    AnimatedVisibility(
+                                        visible = selectionMode,
+                                        enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+                                        exit = shrinkVertically(tween(180)) + fadeOut(tween(180))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            val allFilteredSelected = filteredMyProfiles.isNotEmpty() &&
+                                                filteredMyProfiles.all { it.id in selectedProfileIds }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    selectedProfileIds = if (allFilteredSelected) {
+                                                        selectedProfileIds - filteredMyProfiles.map { it.id }.toSet()
+                                                    } else {
+                                                        selectedProfileIds + filteredMyProfiles.map { it.id }
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (allFilteredSelected) {
+                                                        if (s.isEnglish) "Unselect All" else "Seçimi Bırak"
+                                                    } else {
+                                                        if (s.isEnglish) "Select Filtered (${filteredMyProfiles.size})" else "Görünenleri Seç (${filteredMyProfiles.size})"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                            Spacer(Modifier.weight(1f))
+                                            val selectedList = installedProfiles.filter { it.id in selectedProfileIds }
+                                            Button(
+                                                enabled = selectedList.isNotEmpty(),
+                                                onClick = { pendingDeleteProfiles = selectedList },
+                                                colors = ButtonDefaults.buttonColors(containerColor = GeminiColors.DangerRed),
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (s.isEnglish) "Remove (${selectedList.size})" else "Kaldır (${selectedList.size})",
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        )
-                    }
-                }
-            }
 
-            // --- TAB 2: LOCAL UNCENSORED GGUF CATALOG ---
-            2 -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { showCustomUrlDialog = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(s.customUrlBtn, maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { filePicker.launch(arrayOf("*/*")) },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(s.importGgufBtn, maxLines = 1)
+                            if (filteredMyProfiles.isEmpty()) {
+                                item(key = "no_filter_matches") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(MaterialTheme.colorScheme.surface)
+                                            .padding(20.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = if (s.isEnglish) "No AI matches this filter" else "Bu filtreye uygun AI bulunamadı",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            TextButton(onClick = {
+                                                myAiSearch = ""
+                                                myAiSourceFilter = AiSourceFilter.ALL
+                                                myAiCategoryFilter = null
+                                            }) {
+                                                Text(if (s.isEnglish) "Reset Filters" else "Filtreleri Sıfırla")
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (groupByCategory) {
+                                groupedMyProfiles.forEach { (category, groupList) ->
+                                    val isCollapsed = category in collapsedCategories
+                                    item(key = "cat_header_${category.name}") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .animateItem()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                                                .clickable {
+                                                    collapsedCategories = if (isCollapsed) collapsedCategories - category
+                                                    else collapsedCategories + category
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(text = category.emoji, fontSize = 16.sp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = category.label(s.isEnglish),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "${groupList.size}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Icon(
+                                                imageVector = if (isCollapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    if (!isCollapsed) {
+                                        items(groupList, key = { it.id }) { profile ->
+                                            val isLoaded = !profile.isCloudApi() && loadedModelPath == profile.localFilePath
+                                            val fileExists = profile.isCloudApi() || File(profile.localFilePath).exists()
+                                            InstalledProfileCard(
+                                                modifier = Modifier.animateItem(),
+                                                profile = profile,
+                                                isLoaded = isLoaded,
+                                                fileExists = fileExists,
+                                                selectionMode = selectionMode,
+                                                isSelected = profile.id in selectedProfileIds,
+                                                onToggleSelect = {
+                                                    selectedProfileIds = if (profile.id in selectedProfileIds) {
+                                                        selectedProfileIds - profile.id
+                                                    } else {
+                                                        selectedProfileIds + profile.id
+                                                    }
+                                                },
+                                                onEdit = { editingProfile = profile },
+                                                onClone = { cloningProfile = profile },
+                                                onUnload = onUnloadModel,
+                                                onDelete = { pendingDeleteProfiles = listOf(profile) }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(filteredMyProfiles, key = { it.id }) { profile ->
+                                    val isLoaded = !profile.isCloudApi() && loadedModelPath == profile.localFilePath
+                                    val fileExists = profile.isCloudApi() || File(profile.localFilePath).exists()
+                                    InstalledProfileCard(
+                                        modifier = Modifier.animateItem(),
+                                        profile = profile,
+                                        isLoaded = isLoaded,
+                                        fileExists = fileExists,
+                                        selectionMode = selectionMode,
+                                        isSelected = profile.id in selectedProfileIds,
+                                        onToggleSelect = {
+                                            selectedProfileIds = if (profile.id in selectedProfileIds) {
+                                                selectedProfileIds - profile.id
+                                            } else {
+                                                selectedProfileIds + profile.id
+                                            }
+                                        },
+                                        onEdit = { editingProfile = profile },
+                                        onClone = { cloningProfile = profile },
+                                        onUnload = onUnloadModel,
+                                        onDelete = { pendingDeleteProfiles = listOf(profile) }
+                                    )
+                                }
                             }
                         }
                     }
+                }
 
-                    val customDownloads = downloads.values.filter { d ->
-                        ModelCatalog.curatedModels.none { it.id == d.id } &&
-                            d.status != DownloadStatus.COMPLETED
-                    }
-                    items(customDownloads, key = { it.id }) { task ->
-                        ActiveDownloadCard(task = task, onPause = { onPauseDownload(task.id) })
-                    }
+                // --- TAB 1: MULTI-API FREE PROVIDERS & LIVE MODEL PICKER ---
+                1 -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (apiProviders.isNotEmpty()) {
+                            item(key = "saved_apis_header") {
+                                Text(
+                                    text = String.format(s.savedApiKeysFormat, apiProviders.size),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            items(apiProviders, key = { it.id }) { provider ->
+                                val linkedCount = installedProfiles.count { it.apiProviderId == provider.id }
+                                Box(modifier = Modifier.animateItem()) {
+                                    SavedApiProviderCard(
+                                        provider = provider,
+                                        linkedModelsCount = linkedCount,
+                                        isFetching = fetchingModelsProviderId == provider.id,
+                                        onPickModels = { modelPickerProviderId = provider.id },
+                                        onAddAllModels = { onAddAllCloudModels(provider, null) },
+                                        onRefreshModels = { onFetchProviderModels(provider) },
+                                        onEdit = { editingProvider = provider },
+                                        onToggleEnabled = { onToggleApiProvider(provider, it) },
+                                        onDelete = { onDeleteApiProvider(provider) }
+                                    )
+                                }
+                            }
+                            item(key = "saved_apis_divider") {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                )
+                            }
+                        }
 
-                    items(ModelCatalog.curatedModels, key = { it.id }) { model ->
-                        val installed = installedProfiles.any { it.catalogId == model.id && File(it.localFilePath).exists() }
-                        val task = downloads[model.id]
-                        CatalogModelCard(
-                            model = model,
-                            isInstalled = installed,
-                            downloadState = task,
-                            onDownload = { onStartCatalogDownload(model) },
-                            onPause = { onPauseDownload(model.id) }
-                        )
+                        item(key = "add_free_api_header") {
+                            Text(
+                                text = s.addFreeApiHeader,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = s.addFreeApiSub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        items(ApiProviderPresets.presets, key = { it.id }) { preset ->
+                            Box(modifier = Modifier.animateItem()) {
+                                ApiPresetCard(
+                                    preset = preset,
+                                    onAddApi = { providerDialogPreset = preset },
+                                    onOpenKeyUrl = { url ->
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // --- TAB 2: LOCAL UNCENSORED GGUF CATALOG ---
+                2 -> {
+                    val filteredCatalog = remember(catalogSearch, catalogCategoryFilter) {
+                        val q = catalogSearch.trim().lowercase()
+                        ModelCatalog.curatedModels.filter { m ->
+                            val matchesCat = catalogCategoryFilter == null || catalogCategoryFilter in m.categories
+                            val matchesQ = q.isEmpty() ||
+                                m.displayName.lowercase().contains(q) ||
+                                m.defaultNickname.lowercase().contains(q) ||
+                                m.summaryTr.lowercase().contains(q)
+                            matchesCat && matchesQ
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(key = "local_actions_and_filter") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showCustomUrlDialog = true },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(s.customUrlBtn, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { filePicker.launch(arrayOf("*/*")) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(s.importGgufBtn, maxLines = 1)
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = catalogSearch,
+                                    onValueChange = { catalogSearch = it },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    trailingIcon = {
+                                        if (catalogSearch.isNotEmpty()) {
+                                            IconButton(onClick = { catalogSearch = "" }) {
+                                                Icon(Icons.Rounded.Close, contentDescription = s.close, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    },
+                                    placeholder = {
+                                        Text(if (s.isEnglish) "Search local GGUF models..." else "Yerel model ara (Qwen, Dolphin, Coder...)")
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    item {
+                                        FilterChip(
+                                            selected = catalogCategoryFilter == null,
+                                            onClick = { catalogCategoryFilter = null },
+                                            label = { Text(if (s.isEnglish) "All" else "Tümü", style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                    items(listOf(RouteCategory.UNCENSORED, RouteCategory.CODE, RouteCategory.REASONING, RouteCategory.CREATIVE, RouteCategory.FAST)) { cat ->
+                                        FilterChip(
+                                            selected = catalogCategoryFilter == cat,
+                                            onClick = {
+                                                catalogCategoryFilter = if (catalogCategoryFilter == cat) null else cat
+                                            },
+                                            label = { Text("${cat.emoji} ${cat.shortLabel(s.isEnglish)}", style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val customDownloads = downloads.values.filter { d ->
+                            ModelCatalog.curatedModels.none { it.id == d.id } &&
+                                d.status != DownloadStatus.COMPLETED
+                        }
+                        items(customDownloads, key = { it.id }) { task ->
+                            Box(modifier = Modifier.animateItem()) {
+                                ActiveDownloadCard(task = task, onPause = { onPauseDownload(task.id) })
+                            }
+                        }
+
+                        items(filteredCatalog, key = { it.id }) { model ->
+                            val installed = installedProfiles.any { it.catalogId == model.id && File(it.localFilePath).exists() }
+                            val task = downloads[model.id]
+                            Box(modifier = Modifier.animateItem()) {
+                                CatalogModelCard(
+                                    model = model,
+                                    isInstalled = installed,
+                                    downloadState = task,
+                                    onDownload = { onStartCatalogDownload(model) },
+                                    onPause = { onPauseDownload(model.id) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -423,6 +844,73 @@ fun ModelHubScreen(
     }
 
     // --- Dialogs ---
+
+    pendingDeleteProfiles?.let { toRemove ->
+        val hasLocal = toRemove.any { !it.isCloudApi() }
+        var alsoDeleteFiles by remember(toRemove) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteProfiles = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            title = {
+                Text(
+                    if (toRemove.size == 1) {
+                        val p = toRemove.first()
+                        if (s.isEnglish) "Remove ${p.emoji} ${p.nickname}?" else "${p.emoji} ${p.nickname} kaldırılsın mı?"
+                    } else {
+                        if (s.isEnglish) "Remove ${toRemove.size} AI profiles?" else "${toRemove.size} yapay zeka kaldırılsın mı?"
+                    }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (s.isEnglish) {
+                            "Removed AI profiles will no longer appear in chat or Auto-Router."
+                        } else {
+                            "Kaldırılan yapay zekalar sohbet listesinden ve Otomatik Yönlendirici'den çıkarılır."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (hasLocal) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (s.isEnglish) "Also delete local .gguf files from storage" else "Telefondaki .gguf dosyalarını da sil",
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(checked = alsoDeleteFiles, onCheckedChange = { alsoDeleteFiles = it })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = GeminiColors.DangerRed),
+                    onClick = {
+                        if (toRemove.size == 1) {
+                            onDeleteProfile(toRemove.first(), alsoDeleteFiles)
+                        } else {
+                            onDeleteProfiles(toRemove, alsoDeleteFiles)
+                        }
+                        selectedProfileIds = selectedProfileIds - toRemove.map { it.id }.toSet()
+                        if (selectedProfileIds.isEmpty()) selectionMode = false
+                        pendingDeleteProfiles = null
+                    }
+                ) {
+                    Text(if (s.isEnglish) "Remove" else "Kaldır")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteProfiles = null }) { Text(s.cancel) }
+            }
+        )
+    }
 
     providerDialogPreset?.let { preset ->
         ApiProviderEditorDialog(
@@ -1105,31 +1593,55 @@ private fun InstalledProfileCard(
     profile: AiProfileEntity,
     isLoaded: Boolean,
     fileExists: Boolean,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
     onEdit: () -> Unit,
     onClone: () -> Unit,
     onUnload: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val s = LocalStrings.current
     val isCloud = profile.isCloudApi()
+    val targetBorderColor = when {
+        selectionMode && isSelected -> GeminiColors.DangerRed
+        isLoaded -> GeminiColors.SafeGreen.copy(alpha = 0.75f)
+        AiProfileOrganizer.isUncensoredProfile(profile) -> GeminiColors.SparklePurple.copy(alpha = 0.6f)
+        isCloud -> GeminiColors.SparkleBlue.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    }
+    val borderColor by animateColorAsState(
+        targetValue = targetBorderColor,
+        animationSpec = tween(220),
+        label = "card_border"
+    )
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(tween(200))
             .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(
-                1.dp,
-                when {
-                    isLoaded -> GeminiColors.SafeGreen.copy(alpha = 0.7f)
-                    isCloud -> GeminiColors.SparkleBlue.copy(alpha = 0.55f)
-                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                },
-                RoundedCornerShape(18.dp)
+            .background(
+                if (selectionMode && isSelected) GeminiColors.DangerRed.copy(alpha = 0.08f)
+                else MaterialTheme.colorScheme.surface
             )
+            .border(if (selectionMode && isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(18.dp))
+            .clickable(enabled = selectionMode) { onToggleSelect() }
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(visible = selectionMode) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = if (isSelected) GeminiColors.DangerRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+            }
             Text(text = profile.emoji, fontSize = 28.sp)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1137,7 +1649,10 @@ private fun InstalledProfileCard(
                     Text(
                         text = profile.nickname,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(Modifier.width(8.dp))
                     if (isCloud) {
@@ -1148,7 +1663,7 @@ private fun InstalledProfileCard(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "☁️ API · 0 MB RAM",
+                                text = "☁️ API · 0 MB",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = GeminiColors.SparkleBlue,
                                 fontWeight = FontWeight.Medium
@@ -1190,52 +1705,61 @@ private fun InstalledProfileCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .background(
+                            if (cat == RouteCategory.UNCENSORED) GeminiColors.SparklePurple.copy(alpha = 0.16f)
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = cat.localizedShort(s.isEnglish),
+                        text = "${cat.emoji} ${cat.localizedShort(s.isEnglish)}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = if (cat == RouteCategory.UNCENSORED) GeminiColors.SparklePurple else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = onEdit,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+        AnimatedVisibility(visible = !selectionMode) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(s.editNicknameBtn, style = MaterialTheme.typography.labelMedium)
-            }
-            OutlinedButton(
-                onClick = onClone,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(s.cloneNicknameBtn, style = MaterialTheme.typography.labelMedium)
-            }
-            if (isLoaded) {
-                TextButton(onClick = onUnload) {
-                    Text(s.unloadBtn)
+                OutlinedButton(
+                    onClick = onEdit,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(s.editNicknameBtn, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
-            } else {
-                IconButton(onClick = onDelete) {
+                OutlinedButton(
+                    onClick = onClone,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(s.cloneNicknameBtn, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+                if (isLoaded) {
+                    TextButton(
+                        onClick = onUnload,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(s.unloadBtn, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                     Icon(
                         Icons.Rounded.DeleteOutline,
                         contentDescription = s.delete,
-                        tint = GeminiColors.DangerRed
+                        tint = GeminiColors.DangerRed,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -1651,7 +2175,10 @@ private fun CustomUrlDialog(
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text(if (s.isEnglish) "Download Custom GGUF URL" else "Özel GGUF Linki İndir") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },

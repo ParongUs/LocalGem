@@ -1013,8 +1013,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteProfile(profile: AiProfileEntity, deleteUnderlyingFile: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
+            val isEn = settings.value.appLanguage.resolveIsEnglish()
             if (!profile.isCloudApi() && engineState.value.loadedModelPath == profile.localFilePath) {
                 engineClient.unloadModel()
+                lastEngineProfileId = null
             }
             profileDao.delete(profile)
             if (deleteUnderlyingFile && !profile.isCloudApi() && profile.localFilePath.isNotBlank()) {
@@ -1025,6 +1027,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (_uiState.value.pinnedProfileId == profile.id) {
                 _uiState.update { it.copy(pinnedProfileId = null) }
+            }
+            _uiState.update {
+                it.copy(
+                    bannerMessageTr = if (isEn) {
+                        "${profile.emoji} ${profile.nickname} removed."
+                    } else {
+                        "${profile.emoji} ${profile.nickname} kaldırıldı."
+                    }
+                )
+            }
+        }
+    }
+
+    fun deleteProfiles(profiles: List<AiProfileEntity>, deleteUnderlyingFiles: Boolean) {
+        if (profiles.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val isEn = settings.value.appLanguage.resolveIsEnglish()
+            val pinnedId = _uiState.value.pinnedProfileId
+            var clearedPinned = false
+            profiles.forEach { profile ->
+                if (!profile.isCloudApi() && engineState.value.loadedModelPath == profile.localFilePath) {
+                    engineClient.unloadModel()
+                    lastEngineProfileId = null
+                }
+                profileDao.delete(profile)
+                if (deleteUnderlyingFiles && !profile.isCloudApi() && profile.localFilePath.isNotBlank()) {
+                    val remaining = profileDao.countByFilePath(profile.localFilePath)
+                    if (remaining == 0) {
+                        File(profile.localFilePath).delete()
+                    }
+                }
+                if (pinnedId == profile.id) clearedPinned = true
+            }
+            _uiState.update {
+                it.copy(
+                    pinnedProfileId = if (clearedPinned) null else it.pinnedProfileId,
+                    bannerMessageTr = if (isEn) {
+                        "${profiles.size} AI profiles removed."
+                    } else {
+                        "${profiles.size} yapay zeka kaldırıldı."
+                    }
+                )
             }
         }
     }

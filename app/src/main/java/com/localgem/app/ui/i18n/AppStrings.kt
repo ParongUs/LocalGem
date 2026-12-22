@@ -541,13 +541,10 @@ fun stringsFor(language: AppLanguage): LocalGemStrings =
 val LocalStrings = staticCompositionLocalOf { TurkishStrings }
 
 fun com.localgem.app.models.RouteCategory.localizedShort(isEnglish: Boolean): String =
-    if (!isEnglish) shortTr else when (this) {
-        com.localgem.app.models.RouteCategory.GENERAL -> "General"
-        com.localgem.app.models.RouteCategory.CODE -> "Coding"
-        com.localgem.app.models.RouteCategory.REASONING -> "Reasoning"
-        com.localgem.app.models.RouteCategory.CREATIVE -> "Creative"
-        com.localgem.app.models.RouteCategory.FAST -> "Fast"
-    }
+    shortLabel(isEnglish)
+
+fun com.localgem.app.models.RouteCategory.localizedLabel(isEnglish: Boolean): String =
+    label(isEnglish)
 
 fun com.localgem.app.models.RamFitTier.localizedLabel(isEnglish: Boolean): String =
     if (!isEnglish) labelTr else when (this) {

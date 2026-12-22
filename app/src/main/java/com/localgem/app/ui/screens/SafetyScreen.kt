@@ -37,6 +37,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -150,7 +151,12 @@ fun SafetyScreen(
                 val usedGb = (telemetry?.usedByAndroidMb ?: 0L) / 1024f
                 val reserveGb = settings.systemReserveMb / 1024f
                 val aiBudgetGb = (availGb - reserveGb).coerceAtLeast(0f)
-                val usedFraction = if (totalGb > 0f) (usedGb / totalGb).coerceIn(0f, 1f) else 0f
+                val targetFraction = if (totalGb > 0f) (usedGb / totalGb).coerceIn(0f, 1f) else 0f
+                val usedFraction by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = targetFraction,
+                    animationSpec = androidx.compose.animation.core.tween(450),
+                    label = "ram_meter"
+                )
 
                 SafetyCard(
                     title = s.ramCardTitle,

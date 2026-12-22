@@ -83,3 +83,42 @@ fun GeminiSparkle(
         }
     }
 }
+
+/**
+ * Smooth Gemini-style 3-dot wave typing indicator while waiting for tokens.
+ */
+@Composable
+fun PulsingTypingDots(
+    modifier: Modifier = Modifier,
+    dotSize: Dp = 7.dp
+) {
+    val transition = rememberInfiniteTransition(label = "typing_dots")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "dots_phase"
+    )
+    val colors = listOf(GeminiColors.SparkleBlue, GeminiColors.SparklePurple, GeminiColors.SparklePink)
+
+    Canvas(modifier = modifier.size(width = dotSize * 5.2f, height = dotSize * 2.2f)) {
+        val r = dotSize.toPx() / 2f
+        val gap = dotSize.toPx() * 1.6f
+        val baseY = size.height * 0.6f
+        for (i in 0 until 3) {
+            val dist = kotlin.math.abs(phase - i).let { d -> minOf(d, 3f - d) }
+            val lift = (1f - (dist / 0.85f).coerceIn(0f, 1f))
+            val y = baseY - lift * (dotSize.toPx() * 0.55f)
+            val alpha = 0.38f + 0.62f * lift
+            drawCircle(
+                color = colors[i].copy(alpha = alpha),
+                radius = r * (0.85f + 0.25f * lift),
+                center = Offset(r + i * gap, y)
+            )
+        }
+    }
+}
+

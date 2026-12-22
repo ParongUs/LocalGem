@@ -56,10 +56,10 @@ object ApiProviderPresets {
             requiresApiKey = false,
             isUncensoredFocus = true,
             recommendedModels = listOf(
-                PresetCloudModel("mistral", "Pollinations Mistral", "🌸", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
-                PresetCloudModel("evil", "Pollinations Uncensored", "🐬", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("mistral", "Pollinations Mistral", "🌸", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE, RouteCategory.UNCENSORED)),
+                PresetCloudModel("evil", "Pollinations Uncensored", "🐬", listOf(RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.CREATIVE)),
                 PresetCloudModel("qwen-coder", "Pollinations Coder", "💻", listOf(RouteCategory.CODE)),
-                PresetCloudModel("deepseek", "Pollinations DeepSeek", "🧠", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true),
+                PresetCloudModel("deepseek", "Pollinations DeepSeek", "🧠", listOf(RouteCategory.REASONING, RouteCategory.RESEARCH, RouteCategory.CODE), isReasoning = true),
                 PresetCloudModel("openai", "Pollinations Fast", "⚡", listOf(RouteCategory.FAST, RouteCategory.GENERAL))
             )
         ),
@@ -76,9 +76,9 @@ object ApiProviderPresets {
             keyHint = "Arli AI API Key",
             isUncensoredFocus = true,
             recommendedModels = listOf(
-                PresetCloudModel("Mistral-Nemo-12B-Instruct-2407", "Arli Nemo 12B", "🐬", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
-                PresetCloudModel("GLM-4.6-Derestricted", "Arli GLM Derestricted", "🔓", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.REASONING)),
-                PresetCloudModel("DeepSeek-V4.1-Flash-1017", "Arli DeepSeek", "🧠", listOf(RouteCategory.CODE, RouteCategory.REASONING), isReasoning = true)
+                PresetCloudModel("Mistral-Nemo-12B-Instruct-2407", "Arli Nemo 12B", "🐬", listOf(RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("GLM-4.6-Derestricted", "Arli GLM Derestricted", "🔓", listOf(RouteCategory.UNCENSORED, RouteCategory.CODE, RouteCategory.REASONING)),
+                PresetCloudModel("DeepSeek-V4.1-Flash-1017", "Arli DeepSeek", "🧠", listOf(RouteCategory.UNCENSORED, RouteCategory.CODE, RouteCategory.REASONING), isReasoning = true)
             )
         ),
         ApiProviderPreset(
@@ -94,9 +94,9 @@ object ApiProviderPresets {
             keyHint = "Venice API Key",
             isUncensoredFocus = true,
             recommendedModels = listOf(
-                PresetCloudModel("venice-uncensored-1-2", "Venice Uncensored 1.2", "🎭", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
-                PresetCloudModel("venice-uncensored", "Venice Uncensored", "🐬", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
-                PresetCloudModel("qwen3-235b", "Venice Qwen3 235B", "🧠", listOf(RouteCategory.CODE, RouteCategory.REASONING), isReasoning = true)
+                PresetCloudModel("venice-uncensored-1-2", "Venice Uncensored 1.2", "🎭", listOf(RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("venice-uncensored", "Venice Uncensored", "🐬", listOf(RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.CREATIVE)),
+                PresetCloudModel("qwen3-235b", "Venice Qwen3 235B", "🧠", listOf(RouteCategory.UNCENSORED, RouteCategory.CODE, RouteCategory.REASONING, RouteCategory.RESEARCH), isReasoning = true)
             )
         ),
         ApiProviderPreset(
@@ -112,8 +112,8 @@ object ApiProviderPresets {
             keyHint = "ou-...",
             isUncensoredFocus = true,
             recommendedModels = listOf(
-                PresetCloudModel("deepseek-v4.1-flash-1017-uncensored", "OU DeepSeek Uncensored", "🔓", listOf(RouteCategory.CODE, RouteCategory.REASONING)),
-                PresetCloudModel("muse-glimmer-1.5-30b-uncensored", "OU Muse 30B", "✨", listOf(RouteCategory.CREATIVE, RouteCategory.GENERAL))
+                PresetCloudModel("deepseek-v4.1-flash-1017-uncensored", "OU DeepSeek Uncensored", "🔓", listOf(RouteCategory.UNCENSORED, RouteCategory.CODE, RouteCategory.REASONING)),
+                PresetCloudModel("muse-glimmer-1.5-30b-uncensored", "OU Muse 30B", "✨", listOf(RouteCategory.UNCENSORED, RouteCategory.CREATIVE, RouteCategory.GENERAL))
             )
         ),
         ApiProviderPreset(
@@ -128,8 +128,8 @@ object ApiProviderPresets {
             descriptionEn = "Run Gemini 2.5 Flash & Pro directly from your phone with a free Google AI Studio API key.",
             keyHint = "AIzaSy...",
             recommendedModels = listOf(
-                PresetCloudModel("gemini-2.5-flash", "Gemini Flash", "💎", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.FAST), isReasoning = true),
-                PresetCloudModel("gemini-2.5-pro", "Gemini Pro Kod", "🧠", listOf(RouteCategory.CODE, RouteCategory.REASONING), isReasoning = true),
+                PresetCloudModel("gemini-2.5-flash", "Gemini Flash", "💎", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.RESEARCH, RouteCategory.FAST), isReasoning = true),
+                PresetCloudModel("gemini-2.5-pro", "Gemini Pro Kod", "🧠", listOf(RouteCategory.CODE, RouteCategory.REASONING, RouteCategory.RESEARCH), isReasoning = true),
                 PresetCloudModel("gemini-2.5-flash-lite", "Gemini Lite", "⚡", listOf(RouteCategory.FAST, RouteCategory.GENERAL))
             )
         ),
@@ -294,10 +294,14 @@ object ApiProviderPresets {
             listOf("uncensored", "dolphin", "abliterated", "derestricted", "evil", "venice", "heretic").any { it in lower }
         val isFast = presetMatch?.categories?.contains(RouteCategory.FAST) == true ||
             listOf("flash", "lite", "instant", "mini", "nano", "8b", "3b", "4b", "small", "haiku").any { it in lower }
+        val isResearch = presetMatch?.categories?.contains(RouteCategory.RESEARCH) == true ||
+            listOf("gemini", "pro", "large", "70b", "235b", "671b", "sonar", "perplexity", "search", "deepseek").any { it in lower }
 
         val categories = presetMatch?.categories?.toSet() ?: buildSet {
+            if (isUncensored) add(RouteCategory.UNCENSORED)
             if (isCoder) add(RouteCategory.CODE)
             if (isReasoning) add(RouteCategory.REASONING)
+            if (isResearch) add(RouteCategory.RESEARCH)
             if (isUncensored) add(RouteCategory.CREATIVE)
             if (isFast) add(RouteCategory.FAST)
             if (isEmpty() || isUncensored) add(RouteCategory.GENERAL)
@@ -308,6 +312,7 @@ object ApiProviderPresets {
             isUncensored -> "🐬"
             isCoder -> "💻"
             isReasoning -> "🧠"
+            isResearch -> "🌐"
             isFast -> "⚡"
             else -> preset.emoji
         }
@@ -371,3 +376,99 @@ object ApiProviderPresets {
             .take(24)
     }
 }
+
+enum class AiSourceFilter(val labelTr: String, val labelEn: String) {
+    ALL("Tümü", "All"),
+    CLOUD_API("☁️ API", "☁️ API"),
+    LOCAL_GGUF("📱 Yerel", "📱 Local"),
+    UNCENSORED("🐬 Sansürsüz", "🐬 Uncensored");
+
+    fun label(isEnglish: Boolean): String = if (isEnglish) labelEn else labelTr
+}
+
+/**
+ * Advanced search, filtering, and category grouping engine for installed AI profiles
+ * (both Cloud API and Local GGUF). Shared across ModelHubScreen & ChatScreen model picker.
+ */
+object AiProfileOrganizer {
+
+    private val categoryPriorityOrder = listOf(
+        RouteCategory.UNCENSORED,
+        RouteCategory.CODE,
+        RouteCategory.REASONING,
+        RouteCategory.CREATIVE,
+        RouteCategory.RESEARCH,
+        RouteCategory.FAST,
+        RouteCategory.GENERAL
+    )
+
+    fun isUncensoredProfile(profile: AiProfileEntity): Boolean {
+        if (RouteCategory.UNCENSORED in profile.categories()) return true
+        val haystack = "${profile.nickname} ${profile.baseModelName} ${profile.remoteModelId.orEmpty()}".lowercase()
+        return listOf("uncensored", "abliterated", "dolphin", "derestricted", "venice", "evil", "heretic", "sansürsüz").any { it in haystack }
+    }
+
+    fun primaryCategory(profile: AiProfileEntity): RouteCategory {
+        val cats = profile.categories()
+        if (cats.size == 1) return cats.first()
+        // Prioritize concrete specialties first so Coding/Reasoning/Uncensored stand out cleanly
+        val specialtyOrder = listOf(
+            RouteCategory.CODE,
+            RouteCategory.REASONING,
+            RouteCategory.UNCENSORED,
+            RouteCategory.CREATIVE,
+            RouteCategory.RESEARCH,
+            RouteCategory.FAST,
+            RouteCategory.GENERAL
+        )
+        return specialtyOrder.firstOrNull { it in cats } ?: RouteCategory.GENERAL
+    }
+
+    fun filterProfiles(
+        profiles: List<AiProfileEntity>,
+        query: String,
+        sourceFilter: AiSourceFilter = AiSourceFilter.ALL,
+        categoryFilter: RouteCategory? = null
+    ): List<AiProfileEntity> {
+        val q = query.trim().lowercase()
+        return profiles.filter { p ->
+            val matchesSource = when (sourceFilter) {
+                AiSourceFilter.ALL -> true
+                AiSourceFilter.CLOUD_API -> p.isCloudApi()
+                AiSourceFilter.LOCAL_GGUF -> !p.isCloudApi()
+                AiSourceFilter.UNCENSORED -> isUncensoredProfile(p)
+            }
+            if (!matchesSource) return@filter false
+
+            val cats = p.categories()
+            val matchesCat = categoryFilter == null ||
+                categoryFilter in cats ||
+                (categoryFilter == RouteCategory.UNCENSORED && isUncensoredProfile(p))
+            if (!matchesCat) return@filter false
+
+            if (q.isEmpty()) return@filter true
+            p.nickname.lowercase().contains(q) ||
+                p.baseModelName.lowercase().contains(q) ||
+                p.remoteModelId.orEmpty().lowercase().contains(q) ||
+                p.quantLabel.lowercase().contains(q) ||
+                cats.any { it.labelTr.lowercase().contains(q) || it.labelEn.lowercase().contains(q) }
+        }
+    }
+
+    fun groupByPrimaryCategory(profiles: List<AiProfileEntity>): LinkedHashMap<RouteCategory, List<AiProfileEntity>> {
+        val buckets = mutableMapOf<RouteCategory, MutableList<AiProfileEntity>>()
+        profiles.forEach { profile ->
+            val primary = primaryCategory(profile)
+            buckets.getOrPut(primary) { mutableListOf() }.add(profile)
+        }
+        val ordered = LinkedHashMap<RouteCategory, List<AiProfileEntity>>()
+        categoryPriorityOrder.forEach { cat ->
+            val list = buckets[cat]
+            if (!list.isNullOrEmpty()) {
+                ordered[cat] = list
+            }
+        }
+        return ordered
+    }
+}
+

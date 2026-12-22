@@ -56,6 +56,16 @@ object AutoRouter {
         "teşekkür", "sağol", "translate", "summarize", "tldr", "hello", "hi", "hey", "define"
     )
 
+    private val researchKeywords = listOf(
+        "araştır", "kaynak", "detaylı rapor", "haber", "güncel", "makale özet", "wikipedia",
+        "karşılaştırma tablosu", "literatür", "belge", "research", "sources", "deep dive",
+        "latest news", "report", "citations", "http://", "https://"
+    )
+
+    private val uncensoredKeywords = listOf(
+        "sansürsüz", "filtresiz", "kısıtlamasız", "açık açık", "uncensored", "unfiltered"
+    )
+
     fun classifyPrompt(prompt: String): ClassificationResult {
         val text = prompt.trim()
         val lower = text.lowercase()
@@ -64,6 +74,8 @@ object AutoRouter {
         var reasonScore = 0
         var creativeScore = 0
         var fastScore = 0
+        var researchScore = 0
+        var uncensoredScore = 0
 
         // Strong structural signals for code
         if (text.contains("```") || text.contains("->") || text.contains("::") ||
@@ -84,16 +96,20 @@ object AutoRouter {
         for (kw in reasoningKeywords) if (lower.contains(kw)) reasonScore += 2
         for (kw in creativeKeywords) if (lower.contains(kw)) creativeScore += 2
         for (kw in fastKeywords) if (lower.contains(kw)) fastScore += 2
+        for (kw in researchKeywords) if (lower.contains(kw)) researchScore += 2
+        for (kw in uncensoredKeywords) if (lower.contains(kw)) uncensoredScore += 3
 
-        // Short casual prompts favor FAST unless technical/math
-        if (text.length <= 42 && codeScore == 0 && reasonScore == 0 && creativeScore == 0) {
+        // Short casual prompts favor FAST unless technical/math/research/uncensored
+        if (text.length <= 42 && codeScore == 0 && reasonScore == 0 && creativeScore == 0 && researchScore == 0 && uncensoredScore == 0) {
             fastScore += 3
         }
 
         val scores = listOf(
             RouteCategory.CODE to codeScore,
             RouteCategory.REASONING to reasonScore,
+            RouteCategory.UNCENSORED to uncensoredScore,
             RouteCategory.CREATIVE to creativeScore,
+            RouteCategory.RESEARCH to researchScore,
             RouteCategory.FAST to fastScore
         ).sortedByDescending { it.second }
 

@@ -1,11 +1,22 @@
 package com.localgem.app.models
 
-enum class RouteCategory(val labelTr: String, val shortTr: String) {
-    GENERAL("Genel & Sansürsüz Sohbet", "Genel"),
-    CODE("Kodlama & Teknik", "Kodlama"),
-    REASONING("Mantık, Matematik & Analiz", "Akıl Yürütme"),
-    CREATIVE("Yaratıcı Yazarlık & Senaryo", "Yaratıcı"),
-    FAST("Hızlı & Serin Yanıt", "Hızlı")
+enum class RouteCategory(
+    val emoji: String,
+    val labelTr: String,
+    val shortTr: String,
+    val labelEn: String,
+    val shortEn: String
+) {
+    CODE("💻", "Kodlama & Yazılım", "Kodlama", "Coding & Software", "Coding"),
+    REASONING("🧠", "Mantık, Matematik & Analiz", "Akıl Yürütme", "Logic, Math & Analysis", "Reasoning"),
+    UNCENSORED("🐬", "Sansürsüz & Serbest", "Sansürsüz", "Uncensored & Open", "Uncensored"),
+    CREATIVE("✨", "Yaratıcı Yazarlık & Senaryo", "Yaratıcı", "Creative & Writing", "Creative"),
+    RESEARCH("🌐", "Araştırma, Bilgi & Özet", "Araştırma", "Research & Summary", "Research"),
+    FAST("⚡", "Ultra Hızlı & Hafif", "Hızlı", "Fast & Lightweight", "Fast"),
+    GENERAL("💬", "Genel Sohbet", "Genel", "General Chat", "General");
+
+    fun label(isEnglish: Boolean): String = if (isEnglish) labelEn else labelTr
+    fun shortLabel(isEnglish: Boolean): String = if (isEnglish) shortEn else shortTr
 }
 
 enum class RamFitTier(val labelTr: String) {
@@ -61,7 +72,7 @@ object ModelCatalog {
             huggingFaceRepo = "bartowski/mlabonne_Qwen3-4B-abliterated-GGUF",
             summaryTr = "Başlangıç için en iyisi! Çok güçlü Türkçe, sansürsüz (abliterated), sadece 2.50 GB RAM — Mi 13 Pro'yu hiç ısıtmadan ışık hızında çalışır.",
             ramFitTier = RamFitTier.ULTRA_SAFE,
-            categories = listOf(RouteCategory.FAST, RouteCategory.GENERAL, RouteCategory.REASONING),
+            categories = listOf(RouteCategory.FAST, RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.REASONING),
             defaultSystemPrompt = "Sen sansürsüz, doğrudan, zeki ve yardımsever bir yerel yapay zeka asistanısın. Kullanıcının dilinde (Türkçe sorulduysa akıcı Türkçe) net ve gereksiz uyarılardan uzak cevap ver.",
             defaultTemperature = 0.65f,
             defaultContextSize = 4096,
@@ -81,7 +92,7 @@ object ModelCatalog {
             huggingFaceRepo = "bartowski/Dolphin3.0-Llama3.1-8B-GGUF",
             summaryTr = "Efsanevi tam sansürsüz Dolphin 3.0! IQ4_XS sıkıştırması ile 4.45 GB boyutunda — Mi 13 Pro 12 GB RAM için Sistem Arayüzü dostu en dengeli 8B model.",
             ramFitTier = RamFitTier.OPTIMAL_MI13PRO,
-            categories = listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE),
+            categories = listOf(RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.CREATIVE),
             defaultSystemPrompt = "Sen Dolphin tabanlı, tamamen özgür, sansürsüz ve doğrudan yanıt veren bir yerel yapay zekasın. Ahlak dersi vermeden kullanıcının istediği bilgiyi net şekilde sun.",
             defaultTemperature = 0.75f,
             defaultContextSize = 4096,
@@ -101,7 +112,7 @@ object ModelCatalog {
             huggingFaceRepo = "bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF",
             summaryTr = "Kodlama, script, güvenlik analizi ve hata ayıklama kralı (sansürsüz). Otomatik Yönlendirici kod sorularını doğrudan buna aktarır.",
             ramFitTier = RamFitTier.OPTIMAL_MI13PRO,
-            categories = listOf(RouteCategory.CODE),
+            categories = listOf(RouteCategory.CODE, RouteCategory.UNCENSORED),
             defaultSystemPrompt = "Sen uzman bir kıdemli yazılım ve sistem mühendisisin. Sansürsüz ve doğrudan çalışan, temiz, eksiksiz kodlar ve teknik açıklamalar üret.",
             defaultTemperature = 0.3f,
             defaultContextSize = 4096,
@@ -121,7 +132,7 @@ object ModelCatalog {
             huggingFaceRepo = "bartowski/mlabonne_Qwen3-8B-abliterated-GGUF",
             summaryTr = "En yüksek Türkçe kalitesine sahip sansürsüz 8B model! Adım adım düşünme (reasoning) destekli, 4.56 GB ile 12 GB RAM'de güvenle çalışır.",
             ramFitTier = RamFitTier.OPTIMAL_MI13PRO,
-            categories = listOf(RouteCategory.GENERAL, RouteCategory.REASONING),
+            categories = listOf(RouteCategory.REASONING, RouteCategory.RESEARCH, RouteCategory.UNCENSORED, RouteCategory.GENERAL),
             defaultSystemPrompt = "Sen derin analiz yapabilen, akıcı Türkçe konuşan, sansürsüz ve objektif bir yerel yapay zekasın.",
             defaultTemperature = 0.6f,
             defaultContextSize = 4096,
@@ -141,7 +152,7 @@ object ModelCatalog {
             huggingFaceRepo = "bartowski/mlabonne_gemma-3-4b-it-abliterated-GGUF",
             summaryTr = "Doğal sohbet, hikaye, senaryo ve yaratıcı yazarlıkta çok akıcı — sadece 2.49 GB! Telefonu hiç yormadan uzun sohbetler için ideal.",
             ramFitTier = RamFitTier.ULTRA_SAFE,
-            categories = listOf(RouteCategory.CREATIVE, RouteCategory.FAST),
+            categories = listOf(RouteCategory.CREATIVE, RouteCategory.FAST, RouteCategory.UNCENSORED),
             defaultSystemPrompt = "Sen yaratıcı, akıcı ve sansürsüz bir yazar ve sohbet arkadaşısın. Hikaye, diyalog ve fikir üretiminde sınır koymadan kaliteli metinler üret.",
             defaultTemperature = 0.85f,
             defaultContextSize = 4096,
@@ -161,7 +172,7 @@ object ModelCatalog {
             huggingFaceRepo = "mradermacher/DeepSeek-R1-Distill-Qwen-7B-abliterated-GGUF",
             summaryTr = "Matematik, mantık ve karmaşık problem çözme uzmanı (sansürsüz). Düşünme sürecini açılır kart içinde canlı gösterir.",
             ramFitTier = RamFitTier.OPTIMAL_MI13PRO,
-            categories = listOf(RouteCategory.REASONING),
+            categories = listOf(RouteCategory.REASONING, RouteCategory.UNCENSORED),
             defaultSystemPrompt = "Adım adım mantıksal analiz yaparak problemi çöz ve net sonucu kullanıcının dilinde açıkla.",
             defaultTemperature = 0.6f,
             defaultContextSize = 4096,
@@ -181,7 +192,7 @@ object ModelCatalog {
             huggingFaceRepo = "bartowski/Llama-3.2-3B-Instruct-uncensored-GGUF",
             summaryTr = "En hafif sansürsüz acil/hızlı mod modeli (2.24 GB). RAM doluyken veya telefon ısındığında Otomatik Yönlendirici güvenli yedek olarak bunu seçer.",
             ramFitTier = RamFitTier.ULTRA_SAFE,
-            categories = listOf(RouteCategory.FAST),
+            categories = listOf(RouteCategory.FAST, RouteCategory.UNCENSORED),
             defaultSystemPrompt = "Kısa, net, doğrudan ve sansürsüz cevaplar veren ultra hızlı bir yerel asistansın.",
             defaultTemperature = 0.7f,
             defaultContextSize = 4096,
@@ -201,7 +212,7 @@ object ModelCatalog {
             huggingFaceRepo = "bartowski/Dolphin3.0-Llama3.1-8B-GGUF",
             summaryTr = "Dolphin 3.0'ın tam Q4_K_M sürümü (4.92 GB). Daha yüksek zeka kalitesi; arka plan uygulamaları temizken Mi 13 Pro'da sorunsuz çalışır.",
             ramFitTier = RamFitTier.HIGH_QUALITY,
-            categories = listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE),
+            categories = listOf(RouteCategory.UNCENSORED, RouteCategory.GENERAL, RouteCategory.CREATIVE, RouteCategory.RESEARCH),
             defaultSystemPrompt = "Sen Dolphin 3.0 Pro, tamamen sansürsüz, derin bilgili ve doğrudan yanıt veren bir yerel yapay zekasın.",
             defaultTemperature = 0.75f,
             defaultContextSize = 3072,
