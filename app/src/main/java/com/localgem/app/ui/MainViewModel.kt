@@ -5,13 +5,16 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.localgem.app.LocalGemApp
+import com.localgem.app.cloud.ApiProviderPresets
 import com.localgem.app.data.AiProfileEntity
+import com.localgem.app.data.ApiProviderEntity
 import com.localgem.app.data.AppSettings
 import com.localgem.app.data.ChatMessageEntity
 import com.localgem.app.data.ChatSessionEntity
 import com.localgem.app.engine.StreamEvent
 import com.localgem.app.models.CatalogModel
 import com.localgem.app.models.DownloadTaskState
+import com.localgem.app.models.ModelDownloadService
 import com.localgem.app.models.RouteCategory
 import com.localgem.app.router.AutoRouter
 import com.localgem.app.safety.DeviceGuard
@@ -44,6 +47,7 @@ enum class AppScreen {
 
 data class ChatUiState(
     val currentScreen: AppScreen = AppScreen.CHAT,
+    val modelHubInitialTab: Int = 0, // 0 = AI'larım, 1 = Ücretsiz API'ler, 2 = Yerel Katalog
     val activeSessionId: String? = null,
     val pinnedProfileId: String? = null, // null => Otomatik Yönlendirme (Auto-Router)
     val isLoadingModel: Boolean = false,
@@ -54,24 +58,30 @@ data class ChatUiState(
     val activeRoutingBadge: String? = null,
     val bannerMessageTr: String? = null,
     val telemetry: DeviceTelemetry? = null,
-    val tempRootStatus: TempRootStatus = TempRootStatus(false, false, "Denetleniyor...")
+    val tempRootStatus: TempRootStatus = TempRootStatus(false, false, "Denetleniyor..."),
+    val fetchingModelsProviderId: String? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as LocalGemApp
+    private val apiProviderDao = app.database.apiProviderDao()
     private val profileDao = app.database.aiProfileDao()
     private val chatDao = app.database.chatDao()
     private val settingsStore = app.settingsStore
     private val downloader = app.downloader
     private val engineClient = app.engineClient
+    private val cloudApiClient = app.cloudApiClient
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     val settings: StateFlow<AppSettings> = settingsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    val apiProviders: StateFlow<List<ApiProviderEntity>> = apiProviderDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val installedProfiles: StateFlow<List<AiProfileEntity>> = profileDao.observeAll()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -139,8 +149,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 _uiState.update { it.copy(telemetry = telemetry) }
 
-                // Live thermal protection during active generation!
-                if (_uiState.value.isGenerating) {
+                // Live thermal protection during local CPU generation (cloud APIs don't heat CPU)
+                val activeProf = _uiState.value.activeGeneratingProfile
+                if (_uiState.value.isGenerating && activeProf != null && !activeProf.isCloudApi()) {
                     engineClient.updateThermalControl(
                         threads = telemetry.recommendedThreads,
                         cooldownMs = telemetry.recommendedCooldownMs
@@ -149,7 +160,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         engineClient.abortGeneration()
                         _uiState.update {
                             it.copy(
-                                bannerMessageTr = "Sıcaklık koruması (${String.format("%.1f", telemetry.batteryTempC)}°C): Cihazı korumak için üretim durduruldu."
+                                bannerMessageTr = "Sıcaklık koruması (${String.format("%.1f", telemetry.batteryTempC)}°C): Cihazı korumak için yerel üretim durduruldu."
                             )
                         }
                     }
@@ -159,8 +170,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun navigateTo(screen: AppScreen) {
-        _uiState.update { it.copy(currentScreen = screen) }
+    fun navigateTo(screen: AppScreen, modelHubTab: Int? = null) {
+        _uiState.update {
+            it.copy(
+                currentScreen = screen,
+                modelHubInitialTab = modelHubTab ?: it.modelHubInitialTab
+            )
+        }
     }
 
     fun dismissBanner() {
@@ -183,6 +199,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startNewChat() {
         generationJob?.cancel()
         engineClient.abortGeneration()
+        cloudApiClient.abortCurrentRequest()
         lastEngineSessionId = null
         _uiState.update {
             it.copy(
@@ -214,16 +231,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun getUsableProfiles(): List<AiProfileEntity> {
+        val enabledProviderIds = apiProviders.value.filter { it.enabled && it.apiKey.isNotBlank() }.map { it.id }.toSet()
+        return installedProfiles.value.filter { p ->
+            if (p.isCloudApi()) {
+                p.apiProviderId in enabledProviderIds
+            } else {
+                p.localFilePath.isNotBlank() && File(p.localFilePath).exists()
+            }
+        }
+    }
+
     fun sendMessage(rawPrompt: String) {
         val prompt = rawPrompt.trim()
         if (prompt.isEmpty() || _uiState.value.isGenerating || _uiState.value.isLoadingModel) return
 
-        val profiles = installedProfiles.value.filter { File(it.localFilePath).exists() }
+        val profiles = getUsableProfiles()
         if (profiles.isEmpty()) {
             _uiState.update {
                 it.copy(
-                    bannerMessageTr = "Henüz indirilmiş yerel model yok. Model Merkezi'nden tek tıkla sansürsüz bir model indirin!",
-                    currentScreen = AppScreen.MODEL_HUB
+                    bannerMessageTr = "Henüz aktif AI yok. Ücretsiz bir API anahtarı ekleyebilir veya yerel sansürsüz model indirebilirsiniz!",
+                    currentScreen = AppScreen.MODEL_HUB,
+                    modelHubInitialTab = 1
                 )
             }
             return
@@ -236,14 +265,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val curSettings = settings.value
             val telemetry = _uiState.value.telemetry ?: DeviceGuard.readTelemetry(app, curSettings.toSafetyPolicy())
 
-            if (telemetry.thermalState == ThermalState.CRITICAL) {
-                _uiState.update {
-                    it.copy(bannerMessageTr = "Cihaz şu an çok sıcak (${String.format("%.1f", telemetry.batteryTempC)}°C). Lütfen biraz soğumasını bekleyin.")
-                }
-                return@launch
-            }
-
-            // 1. Choose AI Profile: Manual pinned profile OR Auto-Router
+            // 1. Choose AI Profile: Manual pinned profile OR Hybrid Auto-Router
             val pinnedId = _uiState.value.pinnedProfileId
             val manualProfile = if (pinnedId != null) profiles.find { it.id == pinnedId } else null
 
@@ -252,7 +274,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             if (manualProfile != null) {
                 chosenProfile = manualProfile
-                routingBadge = "Seçili AI · ${manualProfile.nickname}"
+                val tag = if (manualProfile.isCloudApi()) "API" else "Yerel"
+                routingBadge = "Seçili $tag · ${manualProfile.nickname}"
             } else {
                 val decision = AutoRouter.route(
                     prompt = prompt,
@@ -263,6 +286,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ) ?: return@launch
                 chosenProfile = decision.selectedProfile
                 routingBadge = decision.badgeTextTr
+            }
+
+            if (!chosenProfile.isCloudApi() && telemetry.thermalState == ThermalState.CRITICAL) {
+                _uiState.update {
+                    it.copy(bannerMessageTr = "Cihaz şu an çok sıcak (${String.format("%.1f", telemetry.batteryTempC)}°C). Yerel model yerine Bulut API seçebilir veya soğumasını bekleyebilirsiniz.")
+                }
+                return@launch
             }
 
             // 2. Ensure chat session exists and save user message
@@ -281,6 +311,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(activeSessionId = newId) }
             }
 
+            val historyBefore = chatDao.getMessages(sessionId)
+
             chatDao.upsertMessage(
                 ChatMessageEntity(
                     id = UUID.randomUUID().toString(),
@@ -296,7 +328,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 updatedAt = now
             )
 
-            // 3. Check Mi 13 Pro RAM Safety before loading model
+            // 3A. Branch: CLOUD API STREAMING (0 MB local RAM, instant response!)
+            if (chosenProfile.isCloudApi()) {
+                val provider = apiProviders.value.find { it.id == chosenProfile.apiProviderId }
+                if (provider == null || provider.apiKey.isBlank()) {
+                    _uiState.update {
+                        it.copy(bannerMessageTr = "${chosenProfile.nickname} için bağlı API anahtarı bulunamadı.")
+                    }
+                    return@launch
+                }
+
+                _uiState.update {
+                    it.copy(
+                        isLoadingModel = false,
+                        isGenerating = true,
+                        statusTextTr = null,
+                        streamingRawText = "",
+                        activeGeneratingProfile = chosenProfile,
+                        activeRoutingBadge = "$routingBadge · ${provider.displayName}"
+                    )
+                }
+
+                val rawBuffer = StringBuilder()
+                cloudApiClient.streamChat(
+                    provider = provider,
+                    modelId = chosenProfile.remoteModelId.orEmpty(),
+                    systemPrompt = chosenProfile.systemPrompt,
+                    history = historyBefore,
+                    userPrompt = prompt,
+                    temperature = chosenProfile.temperature,
+                    topP = chosenProfile.topP,
+                    maxTokens = chosenProfile.maxTokens.coerceAtLeast(2048)
+                ).collect { event ->
+                    handleStreamEvent(
+                        event = event,
+                        rawBuffer = rawBuffer,
+                        sessionId = sessionId,
+                        chosenProfile = chosenProfile,
+                        routingBadge = "$routingBadge · ${provider.displayName}"
+                    )
+                }
+                return@launch
+            }
+
+            // 3B. Branch: LOCAL GGUF ON-DEVICE ENGINE (with Mi 13 Pro SystemUI RAM protection)
             val needsLoad = engineState.value.loadedModelPath != chosenProfile.localFilePath
             if (needsLoad) {
                 _uiState.update {
@@ -308,7 +383,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                // If Temp-Root guards enabled and loading a large (>3.5 GB) model, flush clean page cache first
                 if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && chosenProfile.fileSizeBytes > 3_500_000_000L) {
                     TempRootHelper.dropCleanPageCaches()
                 }
@@ -360,14 +434,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                // Mark isolated :llm_engine sacrificial via Temp-Root so HyperOS SystemUI is untouchable
                 val enginePid = engineState.value.enginePid
                 if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && enginePid > 1) {
                     TempRootHelper.markEngineProcessSacrificial(enginePid)
                 }
             }
 
-            // 4. Stream response tokens from isolated :llm_engine
             val shouldResetEngineContext = (lastEngineSessionId != sessionId) || (lastEngineProfileId != chosenProfile.id)
             lastEngineSessionId = sessionId
             lastEngineProfileId = chosenProfile.id
@@ -393,53 +465,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 maxTokens = chosenProfile.maxTokens,
                 resetSessionFirst = shouldResetEngineContext
             ).collect { event ->
-                when (event) {
-                    is StreamEvent.Token -> {
-                        rawBuffer.append(event.chunk)
-                        _uiState.update { it.copy(streamingRawText = rawBuffer.toString()) }
-                    }
-                    is StreamEvent.ThermalNotice -> {
-                        _uiState.update { it.copy(bannerMessageTr = event.notice) }
-                    }
-                    is StreamEvent.Error -> {
-                        _uiState.update {
-                            it.copy(
-                                isGenerating = false,
-                                streamingRawText = "",
-                                bannerMessageTr = event.message
-                            )
-                        }
-                    }
-                    is StreamEvent.Completed -> {
-                        val (thinking, answer) = splitThinkTags(rawBuffer.toString())
-                        val finalAnswer = answer.ifBlank {
-                            if (event.wasAborted) "(Üretim durduruldu)" else "(Boş yanıt)"
-                        }
-                        chatDao.upsertMessage(
-                            ChatMessageEntity(
-                                id = UUID.randomUUID().toString(),
-                                sessionId = sessionId,
-                                role = "assistant",
-                                content = finalAnswer,
-                                thinkingContent = thinking.ifBlank { null },
-                                profileId = chosenProfile.id,
-                                modelNickname = chosenProfile.nickname,
-                                modelEmoji = chosenProfile.emoji,
-                                routingBadge = routingBadge,
-                                tokensPerSec = event.tokensPerSec,
-                                timestamp = System.currentTimeMillis()
-                            )
-                        )
-                        _uiState.update {
-                            it.copy(
-                                isGenerating = false,
-                                streamingRawText = "",
-                                activeGeneratingProfile = null,
-                                activeRoutingBadge = null
-                            )
-                        }
-                        scheduleIdleAutoUnload()
-                    }
+                handleStreamEvent(
+                    event = event,
+                    rawBuffer = rawBuffer,
+                    sessionId = sessionId,
+                    chosenProfile = chosenProfile,
+                    routingBadge = routingBadge
+                )
+            }
+        }
+    }
+
+    private suspend fun handleStreamEvent(
+        event: StreamEvent,
+        rawBuffer: StringBuilder,
+        sessionId: String,
+        chosenProfile: AiProfileEntity,
+        routingBadge: String
+    ) {
+        when (event) {
+            is StreamEvent.Token -> {
+                rawBuffer.append(event.chunk)
+                _uiState.update { it.copy(streamingRawText = rawBuffer.toString()) }
+            }
+            is StreamEvent.ThermalNotice -> {
+                _uiState.update { it.copy(bannerMessageTr = event.notice) }
+            }
+            is StreamEvent.Error -> {
+                _uiState.update {
+                    it.copy(
+                        isGenerating = false,
+                        streamingRawText = "",
+                        activeGeneratingProfile = null,
+                        activeRoutingBadge = null,
+                        bannerMessageTr = event.message
+                    )
+                }
+            }
+            is StreamEvent.Completed -> {
+                val (thinking, answer) = splitThinkTags(rawBuffer.toString())
+                val finalAnswer = answer.ifBlank {
+                    if (event.wasAborted) "(Üretim durduruldu)" else "(Boş yanıt)"
+                }
+                chatDao.upsertMessage(
+                    ChatMessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        sessionId = sessionId,
+                        role = "assistant",
+                        content = finalAnswer,
+                        thinkingContent = thinking.ifBlank { null },
+                        profileId = chosenProfile.id,
+                        modelNickname = chosenProfile.nickname,
+                        modelEmoji = chosenProfile.emoji,
+                        routingBadge = routingBadge,
+                        tokensPerSec = event.tokensPerSec,
+                        timestamp = System.currentTimeMillis()
+                    )
+                )
+                _uiState.update {
+                    it.copy(
+                        isGenerating = false,
+                        streamingRawText = "",
+                        activeGeneratingProfile = null,
+                        activeRoutingBadge = null
+                    )
+                }
+                if (!chosenProfile.isCloudApi()) {
+                    scheduleIdleAutoUnload()
                 }
             }
         }
@@ -447,6 +539,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopGeneration() {
         engineClient.abortGeneration()
+        cloudApiClient.abortCurrentRequest()
     }
 
     private fun scheduleIdleAutoUnload() {
@@ -469,17 +562,152 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Model Hub, Downloads, Nicknames (Lakaplar) & Custom Imports ---
+    // --- Multi-API Provider Management & Live Model Selection ---
+
+    fun saveApiProvider(
+        existingId: String?,
+        presetId: String,
+        displayName: String,
+        baseUrl: String,
+        apiKey: String,
+        autoFetchModels: Boolean = true
+    ) {
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanKey = apiKey.trim()
+        if (!cleanUrl.startsWith("http") || cleanKey.isEmpty()) {
+            _uiState.update { it.copy(bannerMessageTr = "Geçerli bir Base URL ve API anahtarı girin.") }
+            return
+        }
+        viewModelScope.launch {
+            val existing = existingId?.let { apiProviderDao.getById(it) }
+            val id = existing?.id ?: UUID.randomUUID().toString()
+            val provider = ApiProviderEntity(
+                id = id,
+                presetId = presetId,
+                displayName = displayName.trim().ifBlank { ApiProviderPresets.byId(presetId).name },
+                baseUrl = cleanUrl,
+                apiKey = cleanKey,
+                enabled = existing?.enabled ?: true,
+                cachedModelsCsv = existing?.cachedModelsCsv ?: "",
+                createdAt = existing?.createdAt ?: System.currentTimeMillis()
+            )
+            apiProviderDao.upsert(provider)
+            _uiState.update {
+                it.copy(bannerMessageTr = "${provider.displayName} kaydedildi! Modeller çekiliyor...")
+            }
+            if (autoFetchModels) {
+                fetchModelsForProvider(provider)
+            }
+        }
+    }
+
+    fun fetchModelsForProvider(provider: ApiProviderEntity) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(fetchingModelsProviderId = provider.id) }
+            val result = cloudApiClient.fetchModels(provider.baseUrl, provider.apiKey)
+            result.onSuccess { models ->
+                apiProviderDao.update(provider.copy(cachedModelsCsv = models.joinToString("\n")))
+                _uiState.update {
+                    it.copy(
+                        fetchingModelsProviderId = null,
+                        bannerMessageTr = "${provider.displayName}: ${models.size} canlı model listelendi! İstediğiniz modeli seçip ekleyebilirsiniz."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        fetchingModelsProviderId = null,
+                        bannerMessageTr = err.message ?: "Modeller getirilemedi."
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleApiProviderEnabled(provider: ApiProviderEntity, enabled: Boolean) {
+        viewModelScope.launch {
+            apiProviderDao.update(provider.copy(enabled = enabled))
+        }
+    }
+
+    fun deleteApiProvider(provider: ApiProviderEntity) {
+        viewModelScope.launch {
+            profileDao.deleteByProviderId(provider.id)
+            apiProviderDao.delete(provider)
+            _uiState.update { it.copy(bannerMessageTr = "${provider.displayName} ve bağlı API profilleri silindi.") }
+        }
+    }
+
+    fun addCloudModelProfile(
+        provider: ApiProviderEntity,
+        remoteModelId: String,
+        nickname: String,
+        emoji: String,
+        systemPrompt: String,
+        categories: Set<RouteCategory>
+    ) {
+        val cleanModelId = remoteModelId.trim()
+        if (cleanModelId.isEmpty()) return
+        val preset = ApiProviderPresets.byId(provider.presetId)
+        val isCoder = cleanModelId.contains("coder", ignoreCase = true) ||
+            cleanModelId.contains("codestral", ignoreCase = true) ||
+            RouteCategory.CODE in categories
+        val isReasoning = cleanModelId.contains("r1", ignoreCase = true) ||
+            cleanModelId.contains("qwen3", ignoreCase = true) ||
+            cleanModelId.contains("pro", ignoreCase = true) ||
+            cleanModelId.contains("o1", ignoreCase = true) ||
+            cleanModelId.contains("o3", ignoreCase = true)
+        val cleanNick = nickname.trim().ifBlank {
+            cleanModelId.substringAfterLast('/').removeSuffix(":free").take(22)
+        }
+        val cleanEmoji = emoji.trim().ifBlank { preset.emoji }
+        val defaultSys = systemPrompt.trim().ifBlank {
+            if (isCoder) {
+                "Sen uzman bir kıdemli yazılım mühendisisin. Temiz, eksiksiz, doğrudan çalışan kodlar ve net teknik açıklamalar üret."
+            } else {
+                "Sen zeki, hızlı ve doğrudan yanıt veren bir yapay zeka asistanısın. Kullanıcının dilinde net ve yardımcı cevaplar ver."
+            }
+        }
+        viewModelScope.launch {
+            val profile = AiProfileEntity(
+                id = UUID.randomUUID().toString(),
+                catalogId = null,
+                baseModelName = "${provider.displayName} · $cleanModelId",
+                nickname = cleanNick,
+                emoji = cleanEmoji,
+                accentColorHex = 0xFF4285F4,
+                localFilePath = "",
+                fileSizeBytes = 0L,
+                paramBillions = if (isCoder || isReasoning) 70.0f else 32.0f,
+                quantLabel = "API",
+                systemPrompt = defaultSys,
+                categoriesCsv = categories.ifEmpty { setOf(RouteCategory.CODE, RouteCategory.GENERAL) }.joinToString(",") { it.name },
+                temperature = if (isCoder) 0.3f else 0.7f,
+                contextSize = 32768,
+                maxTokens = 4096,
+                isReasoningModel = isReasoning,
+                sourceType = AiProfileEntity.SOURCE_CLOUD_API,
+                apiProviderId = provider.id,
+                remoteModelId = cleanModelId
+            )
+            profileDao.upsert(profile)
+            _uiState.update {
+                it.copy(bannerMessageTr = "$cleanEmoji $cleanNick (${provider.displayName}) eklendi ve sohbete hazır!")
+            }
+        }
+    }
+
+    // --- Local GGUF Downloads, Nicknames (Lakaplar) & Custom Imports ---
 
     fun startCatalogDownload(model: CatalogModel) {
-        com.localgem.app.models.ModelDownloadService.startCatalogDownload(app, model.id)
+        ModelDownloadService.startCatalogDownload(app, model.id)
         _uiState.update {
             it.copy(bannerMessageTr = "${model.defaultEmoji} ${model.defaultNickname} arkaplanda indiriliyor — bildirim çubuğundan takip edebilirsiniz.")
         }
     }
 
     fun pauseDownload(id: String) {
-        com.localgem.app.models.ModelDownloadService.pauseDownload(app, id)
+        ModelDownloadService.pauseDownload(app, id)
     }
 
     fun startCustomUrlDownload(
@@ -496,7 +724,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cleanNick = nickname.trim().ifBlank { "Özel AI" }
         val cleanEmoji = emoji.trim().ifBlank { "🤖" }
         val catsCsv = categories.ifEmpty { setOf(RouteCategory.GENERAL) }.joinToString(",") { it.name }
-        com.localgem.app.models.ModelDownloadService.startCustomDownload(
+        ModelDownloadService.startCustomDownload(
             context = app,
             url = cleanUrl,
             nickname = cleanNick,
@@ -543,15 +771,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             profileDao.update(profile)
             if (lastEngineProfileId == profile.id) {
-                lastEngineProfileId = null // Force system prompt reload on next message
+                lastEngineProfileId = null
             }
             _uiState.update { it.copy(bannerMessageTr = "${profile.emoji} ${profile.nickname} güncellendi.") }
         }
     }
 
-    /**
-     * Allows giving a SECOND nickname/persona to the same downloaded GGUF file (zero extra storage!).
-     */
     fun cloneProfileWithNickname(
         source: AiProfileEntity,
         newNickname: String,
@@ -569,17 +794,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 createdAt = System.currentTimeMillis()
             )
             profileDao.upsert(clone)
-            _uiState.update { it.copy(bannerMessageTr = "${clone.emoji} ${clone.nickname} yeni lakap olarak oluşturuldu (0 MB ek alan)!") }
+            _uiState.update { it.copy(bannerMessageTr = "${clone.emoji} ${clone.nickname} yeni lakap olarak oluşturuldu!") }
         }
     }
 
     fun deleteProfile(profile: AiProfileEntity, deleteUnderlyingFile: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (engineState.value.loadedModelPath == profile.localFilePath) {
+            if (!profile.isCloudApi() && engineState.value.loadedModelPath == profile.localFilePath) {
                 engineClient.unloadModel()
             }
             profileDao.delete(profile)
-            if (deleteUnderlyingFile) {
+            if (deleteUnderlyingFile && !profile.isCloudApi() && profile.localFilePath.isNotBlank()) {
                 val remaining = profileDao.countByFilePath(profile.localFilePath)
                 if (remaining == 0) {
                     File(profile.localFilePath).delete()

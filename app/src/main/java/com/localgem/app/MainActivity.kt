@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
             val messages by viewModel.activeMessages.collectAsState()
             val sessions by viewModel.sessions.collectAsState()
             val profiles by viewModel.installedProfiles.collectAsState()
+            val apiProviders by viewModel.apiProviders.collectAsState()
             val downloads by viewModel.downloads.collectAsState()
             val engineState by viewModel.engineState.collectAsState()
 
@@ -70,7 +71,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Full compatibility with Android / HyperOS edge-swipe Back gesture
             BackHandler(enabled = uiState.currentScreen != AppScreen.CHAT) {
                 viewModel.navigateTo(AppScreen.CHAT)
             }
@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
                             messages = messages,
                             sessions = sessions,
                             installedProfiles = profiles,
+                            apiProviders = apiProviders,
                             loadedModelPath = engineState.loadedModelPath,
                             onSendMessage = viewModel::sendMessage,
                             onStopGeneration = viewModel::stopGeneration,
@@ -99,14 +100,24 @@ class MainActivity : ComponentActivity() {
                         )
 
                         AppScreen.MODEL_HUB -> ModelHubScreen(
+                            initialTab = uiState.modelHubInitialTab,
                             installedProfiles = profiles,
+                            apiProviders = apiProviders,
+                            fetchingModelsProviderId = uiState.fetchingModelsProviderId,
                             downloads = downloads,
                             loadedModelPath = engineState.loadedModelPath,
+                            bannerMessageTr = uiState.bannerMessageTr,
+                            onDismissBanner = viewModel::dismissBanner,
                             onBack = { viewModel.navigateTo(AppScreen.CHAT) },
                             onStartCatalogDownload = viewModel::startCatalogDownload,
                             onPauseDownload = viewModel::pauseDownload,
                             onStartCustomUrlDownload = viewModel::startCustomUrlDownload,
                             onImportLocalGguf = viewModel::importLocalGguf,
+                            onSaveApiProvider = viewModel::saveApiProvider,
+                            onFetchProviderModels = viewModel::fetchModelsForProvider,
+                            onToggleApiProvider = viewModel::toggleApiProviderEnabled,
+                            onDeleteApiProvider = viewModel::deleteApiProvider,
+                            onAddCloudModelProfile = viewModel::addCloudModelProfile,
                             onUpdateProfile = viewModel::updateProfile,
                             onCloneProfile = viewModel::cloneProfileWithNickname,
                             onDeleteProfile = viewModel::deleteProfile,

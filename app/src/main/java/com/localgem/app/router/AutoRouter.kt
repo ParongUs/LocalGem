@@ -182,9 +182,10 @@ object AutoRouter {
             pool.sortedBy { it.paramBillions }
         }
         val best = sorted.first()
-        if (currentlyLoadedPath != null) {
+        if (!currentlyLoadedPath.isNullOrBlank()) {
             val alreadyLoaded = pool.firstOrNull {
-                it.localFilePath == currentlyLoadedPath &&
+                !it.isCloudApi() &&
+                    it.localFilePath == currentlyLoadedPath &&
                     kotlin.math.abs(it.paramBillions - best.paramBillions) <= 1.2f
             }
             if (alreadyLoaded != null) return alreadyLoaded

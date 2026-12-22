@@ -150,6 +150,74 @@ class LocalGemCoreTest {
         assertEquals("İşte net cevap!", a2)
     }
 
+    @Test
+    fun cloudApiClient_parsesModelsAndStripsGooglePrefix() {
+        val sampleJson = """
+            {
+              "data": [
+                {"id": "models/gemini-2.5-pro"},
+                {"id": "qwen/qwen3-coder:free"},
+                {"id": "meta-llama/llama-3.3-70b-instruct:free"},
+                {"id": "random-model-x"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = com.localgem.app.cloud.CloudApiClient.parseModelsResponse(sampleJson)
+        assertEquals(4, parsed.size)
+        assertTrue(parsed.contains("gemini-2.5-pro"))
+        assertTrue(parsed.first().endsWith(":free"))
+    }
+
+    @Test
+    fun cloudApiClient_parsesSseContentAndReasoningChunks() {
+        val reasonChunk = """{"choices":[{"delta":{"reasoning_content":"adım 1"}}]}"""
+        val contentChunk = """{"choices":[{"delta":{"content":"print('merhaba')"}}]}"""
+        val errChunk = """{"error":{"message":"Quota exceeded"}}"""
+
+        assertEquals("adım 1", com.localgem.app.cloud.CloudApiClient.parseSseDelta(reasonChunk).reasoning)
+        assertEquals("print('merhaba')", com.localgem.app.cloud.CloudApiClient.parseSseDelta(contentChunk).content)
+        assertTrue(com.localgem.app.cloud.CloudApiClient.parseSseDelta(errChunk).errorMessage!!.contains("Quota"))
+    }
+
+    @Test
+    fun autoRouter_routesCodingToCloudApiAndStaysSafeWhenHot() {
+        val cloudCoder = AiProfileEntity(
+            id = "cloud1",
+            catalogId = null,
+            baseModelName = "Google Gemini · gemini-2.5-pro",
+            nickname = "Gemini Kod",
+            emoji = "💎",
+            accentColorHex = 0xFF4285F4,
+            localFilePath = "",
+            fileSizeBytes = 0L,
+            paramBillions = 70.0f,
+            quantLabel = "API",
+            systemPrompt = "Kod yaz",
+            categoriesCsv = "CODE,REASONING",
+            sourceType = AiProfileEntity.SOURCE_CLOUD_API,
+            apiProviderId = "prov1",
+            remoteModelId = "gemini-2.5-pro"
+        )
+        val localChat = fakeProfile("loc1", "Yunus", 8.0f, 4_447_677_600L, "GENERAL")
+
+        val hotTelemetry = DeviceTelemetry(
+            totalRamMb = 12000L, availableRamMb = 5200L, usedByAndroidMb = 6800L,
+            lowMemoryFlag = false, batteryTempC = 42.5f, socTempC = 59.0f,
+            androidThermalStatus = 0, thermalState = ThermalState.HOT,
+            recommendedThreads = 3, recommendedCooldownMs = 25
+        )
+
+        val decision = AutoRouter.route(
+            prompt = "Python FastAPI ile JWT auth kodu yaz",
+            installedProfiles = listOf(cloudCoder, localChat),
+            telemetry = hotTelemetry,
+            systemReserveMb = 2800L
+        )
+        assertNotNull(decision)
+        assertEquals("Gemini Kod", decision!!.selectedProfile.nickname)
+        assertTrue(decision.selectedProfile.isCloudApi())
+    }
+
     private fun fakeProfile(
         id: String,
         nickname: String,

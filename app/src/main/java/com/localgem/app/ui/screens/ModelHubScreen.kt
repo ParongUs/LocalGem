@@ -1,5 +1,6 @@
 package com.localgem.app.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,17 +32,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddLink
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,11 +58,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,12 +74,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.localgem.app.cloud.ApiProviderPreset
+import com.localgem.app.cloud.ApiProviderPresets
 import com.localgem.app.data.AiProfileEntity
+import com.localgem.app.data.ApiProviderEntity
 import com.localgem.app.models.CatalogModel
 import com.localgem.app.models.DownloadStatus
 import com.localgem.app.models.DownloadTaskState
@@ -80,24 +97,44 @@ import java.io.File
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModelHubScreen(
+    initialTab: Int,
     installedProfiles: List<AiProfileEntity>,
+    apiProviders: List<ApiProviderEntity>,
+    fetchingModelsProviderId: String?,
     downloads: Map<String, DownloadTaskState>,
     loadedModelPath: String?,
+    bannerMessageTr: String?,
+    onDismissBanner: () -> Unit,
     onBack: () -> Unit,
     onStartCatalogDownload: (CatalogModel) -> Unit,
     onPauseDownload: (String) -> Unit,
     onStartCustomUrlDownload: (String, String, String, Set<RouteCategory>) -> Unit,
     onImportLocalGguf: (Uri, String, String, String) -> Unit,
+    onSaveApiProvider: (String?, String, String, String, String, Boolean) -> Unit,
+    onFetchProviderModels: (ApiProviderEntity) -> Unit,
+    onToggleApiProvider: (ApiProviderEntity, Boolean) -> Unit,
+    onDeleteApiProvider: (ApiProviderEntity) -> Unit,
+    onAddCloudModelProfile: (ApiProviderEntity, String, String, String, String, Set<RouteCategory>) -> Unit,
     onUpdateProfile: (AiProfileEntity) -> Unit,
     onCloneProfile: (AiProfileEntity, String, String, String, Set<RouteCategory>) -> Unit,
     onDeleteProfile: (AiProfileEntity, Boolean) -> Unit,
     onUnloadModel: () -> Unit
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(if (installedProfiles.isEmpty()) 1 else 0) }
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    LaunchedEffect(initialTab) {
+        selectedTab = initialTab.coerceIn(0, 2)
+    }
+
     var editingProfile by remember { mutableStateOf<AiProfileEntity?>(null) }
     var cloningProfile by remember { mutableStateOf<AiProfileEntity?>(null) }
     var showCustomUrlDialog by remember { mutableStateOf(false) }
+
+    // API dialogs state
+    var providerDialogPreset by remember { mutableStateOf<ApiProviderPreset?>(null) }
+    var editingProvider by remember { mutableStateOf<ApiProviderEntity?>(null) }
+    var modelPickerProviderId by remember { mutableStateOf<String?>(null) }
+    var pendingCloudModelPick by remember { mutableStateOf<Pair<ApiProviderEntity, String>?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -137,15 +174,42 @@ fun ModelHubScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Model Merkezi & Lakaplar",
+                    text = "Model & API Merkezi",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Mi 13 Pro (12 GB RAM) için doğrulanmış sansürsüz GGUF'lar",
+                    text = "Ücretsiz Bulut API'ler + Yerel Sansürsüz GGUF'lar",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (!bannerMessageTr.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                    .clickable { onDismissBanner() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = bannerMessageTr,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Tamam",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -158,116 +222,252 @@ fun ModelHubScreen(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("AI'larım & Lakaplar (${installedProfiles.size})") }
+                text = { Text("AI'larım (${installedProfiles.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Sansürsüz Katalog") }
+                text = { Text("API'ler (${apiProviders.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            )
+            Tab(
+                selected = selectedTab == 2,
+                onClick = { selectedTab = 2 },
+                text = { Text("Yerel GGUF", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             )
         }
 
-        if (selectedTab == 0) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (installedProfiles.isEmpty()) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Henüz indirilmiş yerel AI yok", fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = "Sansürsüz Katalog sekmesinden tek tıkla indirebilir veya telefonunuzdaki .gguf dosyasını ekleyebilirsiniz.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(14.dp))
-                                Button(onClick = { selectedTab = 1 }) {
-                                    Text("Sansürsüz Katalogu Aç")
+        when (selectedTab) {
+            // --- TAB 0: MY ACTIVE AI PROFILES (BOTH CLOUD API & LOCAL GGUF) ---
+            0 -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (installedProfiles.isEmpty()) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .padding(22.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text("Henüz ekli yapay zeka yok", fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = "Ücretsiz API anahtarı ekleyerek 0 MB RAM ile hemen kod yazdırabilir veya Yerel GGUF indirebilirsiniz.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { selectedTab = 1 }) {
+                                            Text("Ücretsiz API Ekle")
+                                        }
+                                        OutlinedButton(onClick = { selectedTab = 2 }) {
+                                            Text("Yerel Model İndir")
+                                        }
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        items(installedProfiles, key = { it.id }) { profile ->
+                            val isLoaded = !profile.isCloudApi() && loadedModelPath == profile.localFilePath
+                            val fileExists = profile.isCloudApi() || File(profile.localFilePath).exists()
+                            InstalledProfileCard(
+                                profile = profile,
+                                isLoaded = isLoaded,
+                                fileExists = fileExists,
+                                onEdit = { editingProfile = profile },
+                                onClone = { cloningProfile = profile },
+                                onUnload = onUnloadModel,
+                                onDelete = { onDeleteProfile(profile, true) }
+                            )
+                        }
                     }
-                } else {
-                    items(installedProfiles, key = { it.id }) { profile ->
-                        val isLoaded = loadedModelPath == profile.localFilePath
-                        val fileExists = File(profile.localFilePath).exists()
-                        InstalledProfileCard(
-                            profile = profile,
-                            isLoaded = isLoaded,
-                            fileExists = fileExists,
-                            onEdit = { editingProfile = profile },
-                            onClone = { cloningProfile = profile },
-                            onUnload = onUnloadModel,
-                            onDelete = { onDeleteProfile(profile, true) }
+                }
+            }
+
+            // --- TAB 1: MULTI-API FREE PROVIDERS & LIVE MODEL PICKER ---
+            1 -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (apiProviders.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Kayıtlı API Anahtarlarım (${apiProviders.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        items(apiProviders, key = { it.id }) { provider ->
+                            val linkedCount = installedProfiles.count { it.apiProviderId == provider.id }
+                            SavedApiProviderCard(
+                                provider = provider,
+                                linkedModelsCount = linkedCount,
+                                isFetching = fetchingModelsProviderId == provider.id,
+                                onPickModels = { modelPickerProviderId = provider.id },
+                                onRefreshModels = { onFetchProviderModels(provider) },
+                                onEdit = { editingProvider = provider },
+                                onToggleEnabled = { onToggleApiProvider(provider, it) },
+                                onDelete = { onDeleteApiProvider(provider) }
+                            )
+                        }
+                        item {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 4.dp),
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+
+                    item {
+                        Text(
+                            text = "Ücretsiz API Sağlayıcısı Ekle (Birden Fazla Eklenebilir)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Kodlama ve sohbet için ücretsiz anahtarınızı ekleyin, canlı model listesinden istediğiniz modelleri seçip lakap verin.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    items(ApiProviderPresets.presets, key = { it.id }) { preset ->
+                        ApiPresetCard(
+                            preset = preset,
+                            onAddApi = { providerDialogPreset = preset },
+                            onOpenKeyUrl = { url ->
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                            }
                         )
                     }
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { showCustomUrlDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+
+            // --- TAB 2: LOCAL UNCENSORED GGUF CATALOG ---
+            2 -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Özel URL", maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = { filePicker.launch(arrayOf("*/*")) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(".gguf Ekle", maxLines = 1)
+                            OutlinedButton(
+                                onClick = { showCustomUrlDialog = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Özel URL", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { filePicker.launch(arrayOf("*/*")) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(".gguf Ekle", maxLines = 1)
+                            }
                         }
                     }
-                }
 
-                // Active custom downloads if any
-                val customDownloads = downloads.values.filter { d ->
-                    ModelCatalog.curatedModels.none { it.id == d.id } &&
-                        d.status != DownloadStatus.COMPLETED
-                }
-                items(customDownloads, key = { it.id }) { task ->
-                    ActiveDownloadCard(task = task, onPause = { onPauseDownload(task.id) })
-                }
+                    val customDownloads = downloads.values.filter { d ->
+                        ModelCatalog.curatedModels.none { it.id == d.id } &&
+                            d.status != DownloadStatus.COMPLETED
+                    }
+                    items(customDownloads, key = { it.id }) { task ->
+                        ActiveDownloadCard(task = task, onPause = { onPauseDownload(task.id) })
+                    }
 
-                items(ModelCatalog.curatedModels, key = { it.id }) { model ->
-                    val installed = installedProfiles.any { it.catalogId == model.id && File(it.localFilePath).exists() }
-                    val task = downloads[model.id]
-                    CatalogModelCard(
-                        model = model,
-                        isInstalled = installed,
-                        downloadState = task,
-                        onDownload = { onStartCatalogDownload(model) },
-                        onPause = { onPauseDownload(model.id) }
-                    )
+                    items(ModelCatalog.curatedModels, key = { it.id }) { model ->
+                        val installed = installedProfiles.any { it.catalogId == model.id && File(it.localFilePath).exists() }
+                        val task = downloads[model.id]
+                        CatalogModelCard(
+                            model = model,
+                            isInstalled = installed,
+                            downloadState = task,
+                            onDownload = { onStartCatalogDownload(model) },
+                            onPause = { onPauseDownload(model.id) }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    // --- Dialogs ---
+
+    providerDialogPreset?.let { preset ->
+        ApiProviderEditorDialog(
+            preset = preset,
+            existing = null,
+            onDismiss = { providerDialogPreset = null },
+            onSave = { name, url, key ->
+                onSaveApiProvider(null, preset.id, name, url, key, true)
+                providerDialogPreset = null
+            }
+        )
+    }
+
+    editingProvider?.let { prov ->
+        ApiProviderEditorDialog(
+            preset = ApiProviderPresets.byId(prov.presetId),
+            existing = prov,
+            onDismiss = { editingProvider = null },
+            onSave = { name, url, key ->
+                onSaveApiProvider(prov.id, prov.presetId, name, url, key, true)
+                editingProvider = null
+            }
+        )
+    }
+
+    val livePickerProvider = modelPickerProviderId?.let { id -> apiProviders.find { it.id == id } }
+    if (livePickerProvider != null) {
+        ApiModelPickerDialog(
+            provider = livePickerProvider,
+            isFetching = fetchingModelsProviderId == livePickerProvider.id,
+            existingRemoteIds = installedProfiles
+                .filter { it.apiProviderId == livePickerProvider.id }
+                .mapNotNull { it.remoteModelId }
+                .toSet(),
+            onRefresh = { onFetchProviderModels(livePickerProvider) },
+            onSelectModelId = { modelId ->
+                pendingCloudModelPick = livePickerProvider to modelId
+            },
+            onDismiss = { modelPickerProviderId = null }
+        )
+    }
+
+    pendingCloudModelPick?.let { (prov, modelId) ->
+        AddCloudModelNicknameDialog(
+            provider = prov,
+            modelId = modelId,
+            onDismiss = { pendingCloudModelPick = null },
+            onConfirm = { nick, emoji, sysPrompt, cats ->
+                onAddCloudModelProfile(prov, modelId, nick, emoji, sysPrompt, cats)
+                pendingCloudModelPick = null
+            }
+        )
     }
 
     editingProfile?.let { profile ->
@@ -303,6 +503,492 @@ fun ModelHubScreen(
     }
 }
 
+@Composable
+private fun SavedApiProviderCard(
+    provider: ApiProviderEntity,
+    linkedModelsCount: Int,
+    isFetching: Boolean,
+    onPickModels: () -> Unit,
+    onRefreshModels: () -> Unit,
+    onEdit: () -> Unit,
+    onToggleEnabled: (Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    val preset = ApiProviderPresets.byId(provider.presetId)
+    val cachedCount = provider.cachedModels().size
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                1.dp,
+                if (provider.enabled) GeminiColors.SparkleBlue.copy(alpha = 0.65f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                RoundedCornerShape(18.dp)
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text = preset.emoji, fontSize = 24.sp)
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = provider.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Anahtar: ${provider.maskedKey()} · $linkedModelsCount aktif model",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = provider.enabled,
+                onCheckedChange = onToggleEnabled
+            )
+        }
+
+        Text(
+            text = "${provider.baseUrl} ${if (cachedCount > 0) "· $cachedCount canlı model" else ""}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = onPickModels,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Model Seç", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onRefreshModels,
+                enabled = !isFetching,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                if (isFetching) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Modelleri getir", modifier = Modifier.size(18.dp))
+                }
+            }
+            IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.Edit, contentDescription = "Düzenle", modifier = Modifier.size(18.dp))
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Sil", tint = GeminiColors.DangerRed, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApiPresetCard(
+    preset: ApiProviderPreset,
+    onAddApi: () -> Unit,
+    onOpenKeyUrl: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text = preset.emoji, fontSize = 24.sp)
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = preset.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(GeminiColors.SafeGreen.copy(alpha = 0.16f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = preset.badgeTr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GeminiColors.SafeGreen,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = preset.descriptionTr,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (preset.freeKeyUrl.isNotBlank()) {
+                OutlinedButton(
+                    onClick = { onOpenKeyUrl(preset.freeKeyUrl) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Ücretsiz Key Al", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Button(
+                onClick = onAddApi,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("API Anahtarı Gir", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApiProviderEditorDialog(
+    preset: ApiProviderPreset,
+    existing: ApiProviderEntity?,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit
+) {
+    var name by remember { mutableStateOf(existing?.displayName ?: preset.name) }
+    var baseUrl by remember { mutableStateOf(existing?.baseUrl ?: preset.baseUrl) }
+    var apiKey by remember { mutableStateOf(existing?.apiKey ?: "") }
+    var showKey by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = { Text("${preset.emoji} ${if (existing == null) "API Anahtarı Ekle" else "API Düzenle"}") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Etiket (ör. Gemini Anahtarım, Groq #2)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("API Anahtarı (${preset.keyHint})") },
+                    singleLine = true,
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Anahtarı göster", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    Switch(checked = showKey, onCheckedChange = { showKey = it })
+                }
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Base URL (OpenAI uyumlu)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = apiKey.isNotBlank() && baseUrl.startsWith("http"),
+                onClick = { onSave(name, baseUrl, apiKey) }
+            ) {
+                Text("Kaydet & Modelleri Getir")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("İptal") }
+        }
+    )
+}
+
+@Composable
+private fun ApiModelPickerDialog(
+    provider: ApiProviderEntity,
+    isFetching: Boolean,
+    existingRemoteIds: Set<String>,
+    onRefresh: () -> Unit,
+    onSelectModelId: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val preset = ApiProviderPresets.byId(provider.presetId)
+    var searchQuery by remember { mutableStateOf("") }
+    var onlyFree by remember { mutableStateOf(preset.supportsFreeFilter) }
+    var customModelId by remember { mutableStateOf("") }
+
+    val cached = provider.cachedModels()
+    val presetIds = preset.recommendedModels.map { it.modelId }
+    val allModels = remember(cached, presetIds) {
+        (presetIds + cached).distinct()
+    }
+    val filtered = remember(allModels, searchQuery, onlyFree) {
+        allModels.filter { id ->
+            val matchesSearch = searchQuery.isBlank() || id.contains(searchQuery.trim(), ignoreCase = true)
+            val matchesFree = !onlyFree || id.endsWith(":free", ignoreCase = true) || id in presetIds
+            matchesSearch && matchesFree
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "${preset.emoji} ${provider.displayName}",
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                IconButton(onClick = onRefresh, enabled = !isFetching) {
+                    if (isFetching) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Yenile")
+                    }
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    placeholder = { Text("Model ara (coder, gemini, r1, llama...)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (preset.supportsFreeFilter) {
+                    FilterChip(
+                        selected = onlyFree,
+                        onClick = { onlyFree = !onlyFree },
+                        label = { Text("Sadece Ücretsiz (:free) Modeller") }
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filtered, key = { it }) { modelId ->
+                        val alreadyAdded = modelId in existingRemoteIds
+                        val isRecommended = modelId in presetIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { onSelectModelId(modelId) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = modelId,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isRecommended) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isRecommended || modelId.endsWith(":free")) {
+                                    Text(
+                                        text = if (modelId.endsWith(":free")) "Ücretsiz (:free)" else "Önerilen Ücretsiz",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = GeminiColors.SafeGreen
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (alreadyAdded) "✓ Eklendi" else "+ Seç",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (alreadyAdded) GeminiColors.SafeGreen else MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customModelId,
+                        onValueChange = { customModelId = it },
+                        placeholder = { Text("Veya özel model ID yaz...") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        enabled = customModelId.isNotBlank(),
+                        onClick = {
+                            onSelectModelId(customModelId.trim())
+                            customModelId = ""
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+                    ) {
+                        Text("Ekle")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Kapat") }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddCloudModelNicknameDialog(
+    provider: ApiProviderEntity,
+    modelId: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String, String, Set<RouteCategory>) -> Unit
+) {
+    val preset = ApiProviderPresets.byId(provider.presetId)
+    val presetModel = preset.recommendedModels.find { it.modelId == modelId }
+
+    var nickname by remember {
+        mutableStateOf(
+            presetModel?.suggestedNickname
+                ?: modelId.substringAfterLast('/').removeSuffix(":free").take(20)
+        )
+    }
+    var emoji by remember { mutableStateOf(presetModel?.emoji ?: preset.emoji) }
+    var categories by remember {
+        mutableStateOf(
+            presetModel?.categories?.toSet()
+                ?: if (modelId.contains("coder", ignoreCase = true) || modelId.contains("codestral", ignoreCase = true)) {
+                    setOf(RouteCategory.CODE)
+                } else {
+                    setOf(RouteCategory.CODE, RouteCategory.GENERAL)
+                }
+        )
+    }
+    var systemPrompt by remember {
+        mutableStateOf(
+            if (RouteCategory.CODE in categories) {
+                "Sen kıdemli bir yazılım mühendisisin. Temiz, eksiksiz ve doğrudan çalışan kodlar üret; Türkçe sorularda akıcı Türkçe açıkla."
+            } else {
+                "Sen hızlı, zeki ve yardımsever bir yapay zeka asistanısın."
+            }
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = { Text("API Modeline Lakap Ver") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "${provider.displayName} → $modelId",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                OutlinedTextField(
+                    value = nickname,
+                    onValueChange = { nickname = it },
+                    label = { Text("AI Lakabı (ör. Kod Ustası, Gemini Pro)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = emoji,
+                    onValueChange = { emoji = it },
+                    label = { Text("Emoji") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Otomatik Yönlendirme Alanları", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RouteCategory.entries.forEach { cat ->
+                        val active = cat in categories
+                        FilterChip(
+                            selected = active,
+                            onClick = {
+                                categories = if (active && categories.size > 1) categories - cat else categories + cat
+                            },
+                            label = { Text(cat.shortTr) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = systemPrompt,
+                    onValueChange = { systemPrompt = it },
+                    label = { Text("Sistem İstemi (Kişilik / Kodlama Kuralları)") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = nickname.isNotBlank(),
+                onClick = { onConfirm(nickname, emoji, systemPrompt, categories) }
+            ) {
+                Text("AI'lara Ekle")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("İptal") }
+        }
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InstalledProfileCard(
@@ -314,6 +1000,7 @@ private fun InstalledProfileCard(
     onUnload: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isCloud = profile.isCloudApi()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -321,7 +1008,11 @@ private fun InstalledProfileCard(
             .background(MaterialTheme.colorScheme.surface)
             .border(
                 1.dp,
-                if (isLoaded) GeminiColors.SafeGreen.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                when {
+                    isLoaded -> GeminiColors.SafeGreen.copy(alpha = 0.7f)
+                    isCloud -> GeminiColors.SparkleBlue.copy(alpha = 0.55f)
+                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                },
                 RoundedCornerShape(18.dp)
             )
             .padding(14.dp),
@@ -337,15 +1028,28 @@ private fun InstalledProfileCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    if (isLoaded) {
-                        Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(8.dp))
+                    if (isCloud) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(GeminiColors.SparkleBlue.copy(alpha = 0.18f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "☁️ API · 0 MB RAM",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GeminiColors.SparkleBlue,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    } else if (isLoaded) {
                         Text(
                             text = "● RAM'de Aktif",
                             style = MaterialTheme.typography.labelSmall,
                             color = GeminiColors.SafeGreen
                         )
                     } else if (!fileExists) {
-                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = "Dosya Eksik",
                             style = MaterialTheme.typography.labelSmall,
@@ -354,9 +1058,15 @@ private fun InstalledProfileCard(
                     }
                 }
                 Text(
-                    text = "${profile.baseModelName} · ${profile.quantLabel} · ${String.format("%.2f GB", profile.fileSizeBytes / 1e9)}",
+                    text = if (isCloud) {
+                        profile.baseModelName
+                    } else {
+                        "${profile.baseModelName} · ${profile.quantLabel} · ${String.format("%.2f GB", profile.fileSizeBytes / 1e9)}"
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -601,11 +1311,12 @@ private fun EditNicknameDialog(
 ) {
     var nickname by remember { mutableStateOf(profile.nickname) }
     var emoji by remember { mutableStateOf(profile.emoji) }
+    var remoteModelId by remember { mutableStateOf(profile.remoteModelId ?: "") }
     var systemPrompt by remember { mutableStateOf(profile.systemPrompt) }
     var temperature by remember { mutableFloatStateOf(profile.temperature) }
     var selectedCategories by remember { mutableStateOf(profile.categories()) }
 
-    val quickEmojis = listOf("⚡", "🐬", "💻", "🧠", "✨", "🔮", "🔥", "🦊", "🦅", "🤖", "🛡️", "🎯")
+    val quickEmojis = listOf("⚡", "💎", "💻", "🧠", "🐬", "✨", "🔮", "🔥", "🦊", "🌐", "🤖", "🎯")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -621,10 +1332,19 @@ private fun EditNicknameDialog(
                 OutlinedTextField(
                     value = nickname,
                     onValueChange = { nickname = it },
-                    label = { Text("Lakap (Ör: Kodçu, Bilge, Kanka)") },
+                    label = { Text("Lakap (Ör: Kodçu, Bilge, Gemini Pro)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (profile.isCloudApi()) {
+                    OutlinedTextField(
+                        value = remoteModelId,
+                        onValueChange = { remoteModelId = it },
+                        label = { Text("API Model ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Text("Emoji Seç", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     quickEmojis.forEach { e ->
@@ -684,6 +1404,7 @@ private fun EditNicknameDialog(
                     profile.copy(
                         nickname = nickname.trim().ifBlank { profile.nickname },
                         emoji = emoji.trim().ifBlank { profile.emoji },
+                        remoteModelId = if (profile.isCloudApi()) remoteModelId.trim().ifBlank { profile.remoteModelId } else profile.remoteModelId,
                         systemPrompt = systemPrompt.trim(),
                         temperature = temperature,
                         categoriesCsv = selectedCategories.joinToString(",") { it.name }
@@ -709,7 +1430,7 @@ private fun ClonePersonaDialog(
     var nickname by remember { mutableStateOf("") }
     var emoji by remember { mutableStateOf("🦊") }
     var systemPrompt by remember { mutableStateOf(source.systemPrompt) }
-    var categories by remember { mutableStateOf(setOf(RouteCategory.CREATIVE)) }
+    var categories by remember { mutableStateOf(setOf(RouteCategory.CODE)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -723,14 +1444,14 @@ private fun ClonePersonaDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "${source.baseModelName} dosyasını paylaşır — telefonunuzda 0 MB ek yer kaplar!",
+                    text = "${source.baseModelName} altyapısını paylaşır — ek depolama kullanmaz!",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = nickname,
                     onValueChange = { nickname = it },
-                    label = { Text("Yeni Lakap (Ör: Felsefeci, Senarist)") },
+                    label = { Text("Yeni Lakap (Ör: Python Ustası, Felsefeci)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

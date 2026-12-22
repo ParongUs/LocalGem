@@ -97,6 +97,7 @@ fun ChatScreen(
     messages: List<ChatMessageEntity>,
     sessions: List<ChatSessionEntity>,
     installedProfiles: List<AiProfileEntity>,
+    apiProviders: List<com.localgem.app.data.ApiProviderEntity>,
     loadedModelPath: String?,
     onSendMessage: (String) -> Unit,
     onStopGeneration: () -> Unit,
@@ -104,7 +105,7 @@ fun ChatScreen(
     onSelectSession: (String) -> Unit,
     onDeleteSession: (String) -> Unit,
     onSelectPinnedProfile: (String?) -> Unit,
-    onNavigate: (AppScreen) -> Unit,
+    onNavigate: (AppScreen, Int?) -> Unit,
     onDismissBanner: () -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -113,8 +114,12 @@ fun ChatScreen(
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    val validProfiles = remember(installedProfiles) {
-        installedProfiles.filter { File(it.localFilePath).exists() }
+    val validProfiles = remember(installedProfiles, apiProviders) {
+        val enabledIds = apiProviders.filter { it.enabled && it.apiKey.isNotBlank() }.map { it.id }.toSet()
+        installedProfiles.filter { p ->
+            if (p.isCloudApi()) p.apiProviderId in enabledIds
+            else p.localFilePath.isNotBlank() && File(p.localFilePath).exists()
+        }
     }
     val pinnedProfile = remember(uiState.pinnedProfileId, validProfiles) {
         validProfiles.find { it.id == uiState.pinnedProfileId }
@@ -150,11 +155,15 @@ fun ChatScreen(
                 },
                 onDeleteSession = onDeleteSession,
                 onOpenModels = {
-                    onNavigate(AppScreen.MODEL_HUB)
+                    onNavigate(AppScreen.MODEL_HUB, 0)
+                    scope.launch { drawerState.close() }
+                },
+                onOpenApis = {
+                    onNavigate(AppScreen.MODEL_HUB, 1)
                     scope.launch { drawerState.close() }
                 },
                 onOpenSafety = {
-                    onNavigate(AppScreen.SAFETY)
+                    onNavigate(AppScreen.SAFETY, null)
                     scope.launch { drawerState.close() }
                 }
             )
@@ -174,7 +183,7 @@ fun ChatScreen(
                 telemetry = uiState.telemetry,
                 onOpenDrawer = { scope.launch { drawerState.open() } },
                 onOpenModelPicker = { showModelSheet = true },
-                onOpenSafety = { onNavigate(AppScreen.SAFETY) }
+                onOpenSafety = { onNavigate(AppScreen.SAFETY, null) }
             )
 
             // --- Optional Safety / Info Banner ---
@@ -216,7 +225,8 @@ fun ChatScreen(
                         onSuggestionClick = { suggestion ->
                             onSendMessage(suggestion)
                         },
-                        onOpenModelHub = { onNavigate(AppScreen.MODEL_HUB) }
+                        onOpenFreeApis = { onNavigate(AppScreen.MODEL_HUB, 1) },
+                        onOpenModelHub = { onNavigate(AppScreen.MODEL_HUB, 2) }
                     )
                 } else {
                     LazyColumn(
@@ -303,9 +313,13 @@ fun ChatScreen(
                     onSelectPinnedProfile(id)
                     showModelSheet = false
                 },
+                onOpenFreeApis = {
+                    showModelSheet = false
+                    onNavigate(AppScreen.MODEL_HUB, 1)
+                },
                 onOpenModelHub = {
                     showModelSheet = false
-                    onNavigate(AppScreen.MODEL_HUB)
+                    onNavigate(AppScreen.MODEL_HUB, 0)
                 }
             )
         }
@@ -418,6 +432,7 @@ private fun GeminiEmptyWelcome(
     installedProfiles: List<AiProfileEntity>,
     pinnedProfile: AiProfileEntity?,
     onSuggestionClick: (String) -> Unit,
+    onOpenFreeApis: () -> Unit,
     onOpenModelHub: () -> Unit
 ) {
     val suggestions = listOf(
@@ -446,7 +461,7 @@ private fun GeminiEmptyWelcome(
         Spacer(Modifier.height(6.dp))
         Text(
             text = if (installedProfiles.isEmpty()) {
-                "Başlamak için sansürsüz bir yerel model indir"
+                "Ücretsiz API ekle veya yerel sansürsüz model indir"
             } else if (pinnedProfile != null) {
                 "${pinnedProfile.emoji} ${pinnedProfile.nickname} ile sohbete hazırsın"
             } else {
@@ -456,36 +471,72 @@ private fun GeminiEmptyWelcome(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(22.dp))
 
         if (installedProfiles.isEmpty()) {
-            Surface(
-                onClick = onOpenModelHub,
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    onClick = onOpenFreeApis,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Sansürsüz Model İndir (Mi 13 Pro)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        Text(
-                            text = "2.2 GB - 4.9 GB hazır Hugging Face linkleri",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Ücretsiz API Anahtarı Ekle (Anında Başla)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Gemini, Groq, OpenRouter (:free), Cerebras — 0 MB RAM",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    onClick = onOpenModelHub,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Yerel Sansürsüz Model İndir (Offline)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Mi 13 Pro 12 GB RAM uyumlu hazır GGUF linkleri",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -794,6 +845,7 @@ private fun ModelSwitcherBottomSheet(
     pinnedProfileId: String?,
     loadedModelPath: String?,
     onSelectProfile: (String?) -> Unit,
+    onOpenFreeApis: () -> Unit,
     onOpenModelHub: () -> Unit
 ) {
     Column(
@@ -832,7 +884,7 @@ private fun ModelSwitcherBottomSheet(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Soruya göre (Kod, Mantık, Yaratıcı, Hızlı) + sıcaklığa göre en doğru AI'yi seçer",
+                    text = "Soruya göre (Kod, Mantık, Yaratıcı, Hızlı) en uygun API veya Yerel AI'yi seçer",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -846,7 +898,7 @@ private fun ModelSwitcherBottomSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             profiles.forEach { profile ->
                 val selected = pinnedProfileId == profile.id
-                val isLoaded = loadedModelPath == profile.localFilePath
+                val isLoaded = !profile.isCloudApi() && loadedModelPath == profile.localFilePath
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -868,8 +920,14 @@ private fun ModelSwitcherBottomSheet(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            if (isLoaded) {
-                                Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(6.dp))
+                            if (profile.isCloudApi()) {
+                                Text(
+                                    text = "☁️ API",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GeminiColors.SparkleBlue
+                                )
+                            } else if (isLoaded) {
                                 Box(
                                     modifier = Modifier
                                         .size(8.dp)
@@ -879,7 +937,11 @@ private fun ModelSwitcherBottomSheet(
                             }
                         }
                         Text(
-                            text = "${profile.baseModelName} · ${String.format("%.2f GB", profile.fileSizeBytes / 1e9)}",
+                            text = if (profile.isCloudApi()) {
+                                profile.baseModelName
+                            } else {
+                                "${profile.baseModelName} · ${String.format("%.2f GB", profile.fileSizeBytes / 1e9)}"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -894,23 +956,48 @@ private fun ModelSwitcherBottomSheet(
         }
 
         Spacer(Modifier.height(4.dp))
-        Surface(
-            onClick = onOpenModelHub,
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+            Surface(
+                onClick = onOpenFreeApis,
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Model Merkezi · İndir & Lakap Yönet",
-                    style = MaterialTheme.typography.labelLarge
-                )
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "API Ekle / Seç",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            Surface(
+                onClick = onOpenModelHub,
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Modeller & Lakap",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -927,6 +1014,7 @@ private fun GeminiDrawerContent(
     onSelectSession: (String) -> Unit,
     onDeleteSession: (String) -> Unit,
     onOpenModels: () -> Unit,
+    onOpenApis: () -> Unit,
     onOpenSafety: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -967,6 +1055,13 @@ private fun GeminiDrawerContent(
             )
 
             Spacer(Modifier.height(8.dp))
+
+            NavigationDrawerItem(
+                label = { Text("Ücretsiz API Anahtarları") },
+                icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                selected = false,
+                onClick = onOpenApis
+            )
 
             NavigationDrawerItem(
                 label = { Text("Modeller & Lakaplar ($installedCount)") },

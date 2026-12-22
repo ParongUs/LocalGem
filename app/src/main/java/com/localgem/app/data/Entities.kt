@@ -6,15 +6,38 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.localgem.app.models.RouteCategory
 
+@Entity(tableName = "api_providers")
+data class ApiProviderEntity(
+    @PrimaryKey val id: String,
+    val presetId: String,           // "gemini", "groq", "openrouter", "cerebras", "mistral", "github", "nvidia", "custom"
+    val displayName: String,        // ör. "Google Gemini (Ücretsiz)", "Groq Hesap 1"
+    val baseUrl: String,            // OpenAI-uyumlu base URL (ör. https://api.groq.com/openai/v1)
+    val apiKey: String,
+    val enabled: Boolean = true,
+    val cachedModelsCsv: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun cachedModels(): List<String> =
+        cachedModelsCsv.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+
+    fun maskedKey(): String {
+        val k = apiKey.trim()
+        return when {
+            k.length <= 8 -> "••••••••"
+            else -> "${k.take(4)}••••${k.takeLast(4)}"
+        }
+    }
+}
+
 @Entity(tableName = "ai_profiles")
 data class AiProfileEntity(
     @PrimaryKey val id: String,
     val catalogId: String?,
     val baseModelName: String,
-    val nickname: String,           // Kullanıcının verdiği lakap (ör. "Kodçu", "Yunus", "Felsefeci")
+    val nickname: String,           // Kullanıcının verdiği lakap (ör. "Kodçu", "Yunus", "Gemini Kod")
     val emoji: String,              // Avatar emojisi
     val accentColorHex: Long,       // Profil vurgu rengi
-    val localFilePath: String,      // İndirilen .gguf dosya yolu
+    val localFilePath: String,      // Yerel .gguf dosya yolu (CLOUD_API için boş "")
     val fileSizeBytes: Long,
     val paramBillions: Float,
     val quantLabel: String,
@@ -26,8 +49,18 @@ data class AiProfileEntity(
     val contextSize: Int = 4096,
     val maxTokens: Int = 1024,
     val isReasoningModel: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val sourceType: String = SOURCE_LOCAL,  // "LOCAL" or "CLOUD_API"
+    val apiProviderId: String? = null,
+    val remoteModelId: String? = null
 ) {
+    companion object {
+        const val SOURCE_LOCAL = "LOCAL"
+        const val SOURCE_CLOUD_API = "CLOUD_API"
+    }
+
+    fun isCloudApi(): Boolean = sourceType == SOURCE_CLOUD_API && !apiProviderId.isNullOrBlank() && !remoteModelId.isNullOrBlank()
+
     fun categories(): Set<RouteCategory> {
         return categoriesCsv
             .split(",")
@@ -36,7 +69,8 @@ data class AiProfileEntity(
             .ifEmpty { setOf(RouteCategory.GENERAL) }
     }
 
-    fun isLightweight(): Boolean = paramBillions <= 4.5f || fileSizeBytes <= 3_000_000_000L
+    // Cloud API models consume zero local LLM RAM and zero CPU heat on Mi 13 Pro!
+    fun isLightweight(): Boolean = isCloudApi() || paramBillions <= 4.5f || fileSizeBytes <= 3_000_000_000L
 }
 
 @Entity(tableName = "chat_sessions")
