@@ -12,7 +12,9 @@ import java.util.UUID
 data class SwarmAgentRunResult(
     val fullText: String,
     val elapsedMs: Long,
-    val tokensPerSec: Float
+    val tokensPerSec: Float,
+    val fallbackNickname: String? = null,
+    val fallbackModelLabel: String? = null
 )
 
 interface SwarmProgressListener {
@@ -24,8 +26,8 @@ interface SwarmProgressListener {
  * Multi-AI Swarm Orchestrator.
  *
  * - Runs Cloud API agents truly in parallel during PARALLEL_COUNCIL and DEBATE_CONSENSUS modes.
- * - Serializes Local GGUF agents strictly via a Mutex so Xiaomi 13 Pro NEVER loads two local
- *   GGUF models into 12 GB RAM simultaneously (protecting HyperOS SystemUI from OOM).
+ * - Serializes Local GGUF agents strictly via a Mutex so devices NEVER load two local
+ *   GGUF models into RAM simultaneously (protecting Android SystemUI from OOM).
  * - Supports 3 collaboration modes: PARALLEL_COUNCIL, SEQUENTIAL_PIPELINE, DEBATE_CONSENSUS.
  */
 class SwarmOrchestrator(
@@ -46,7 +48,8 @@ class SwarmOrchestrator(
         profilesById: Map<String, AiProfileEntity>,
         webContext: String?,
         isEnglish: Boolean,
-        listener: SwarmProgressListener
+        listener: SwarmProgressListener,
+        repoContext: String? = null
     ): List<SwarmBoardEntry> = coroutineScope {
         val resolvedMembers = members.filter { profilesById.containsKey(it.profileId) }
         if (resolvedMembers.isEmpty()) return@coroutineScope emptyList()
@@ -93,9 +96,9 @@ class SwarmOrchestrator(
                 SwarmTeamBuilder.buildWorkerSystemPrompt(profile.systemPrompt, member, isEnglish)
             }
             val usrPrompt = if (isFinalSynthesis) {
-                SwarmTeamBuilder.buildCoordinatorUserPrompt(taskPrompt, webContext, priorPosts, isEnglish)
+                SwarmTeamBuilder.buildCoordinatorUserPrompt(taskPrompt, webContext, priorPosts, isEnglish, repoContext)
             } else {
-                SwarmTeamBuilder.buildWorkerUserPrompt(taskPrompt, webContext, priorPosts, round, mode, isEnglish)
+                SwarmTeamBuilder.buildWorkerUserPrompt(taskPrompt, webContext, priorPosts, round, mode, isEnglish, repoContext)
             }
 
             val executeBlock: suspend () -> SwarmBoardEntry = {
@@ -127,6 +130,8 @@ class SwarmOrchestrator(
                         val finalRaw = res.fullText.ifBlank { buffer.toString() }
                         currentEntry = currentEntry.copy(
                             status = SwarmAgentStatus.DONE,
+                            nickname = res.fallbackNickname?.let { "🔄 $it" } ?: currentEntry.nickname,
+                            modelLabel = res.fallbackModelLabel ?: currentEntry.modelLabel,
                             rawText = finalRaw,
                             elapsedMs = res.elapsedMs.coerceAtLeast(elapsed),
                             tokensPerSec = res.tokensPerSec

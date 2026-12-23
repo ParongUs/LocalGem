@@ -128,7 +128,24 @@ data class SwarmUiState(
     val webSources: List<WebSource> = emptyList(),
     val boardEntries: List<SwarmBoardEntry> = emptyList(),
     val lastTaskPrompt: String = "",
-    val errorText: String? = null
+    val errorText: String? = null,
+    // Off-device GitHub Repository Workspace
+    val githubUsername: String = "",
+    val hasGitHubToken: Boolean = false,
+    val githubRepos: List<GitHubRepoSummary> = emptyList(),
+    val attachedRepo: String = "",
+    val attachedBranch: String = "",
+    val availableBranches: List<String> = emptyList(),
+    val repoDescription: String = "",
+    val repoIsPrivate: Boolean = false,
+    val repoFilePaths: List<String> = emptyList(),
+    val selectedRepoFiles: Set<String> = emptySet(),
+    val lastRunFetchedFiles: List<String> = emptyList(),
+    val isLoadingGitHub: Boolean = false,
+    val githubError: String? = null,
+    val proposedEdits: List<GitHubProposedFileEdit> = emptyList(),
+    val isPushingPr: Boolean = false,
+    val lastPrResult: GitHubPrResult? = null
 )
 
 /**
@@ -366,11 +383,16 @@ object SwarmTeamBuilder {
         priorBoardPosts: List<SwarmBoardEntry>,
         round: Int,
         mode: SwarmMode,
-        isEnglish: Boolean
+        isEnglish: Boolean,
+        repoContext: String? = null
     ): String {
         val sb = StringBuilder()
         sb.append(if (isEnglish) "### USER TASK\n" else "### KULLANICI GÖREVİ\n")
         sb.append(taskPrompt.trim()).append("\n")
+
+        if (!repoContext.isNullOrBlank()) {
+            sb.append("\n").append(repoContext.trim()).append("\n")
+        }
 
         if (!webContext.isNullOrBlank()) {
             sb.append("\n").append(webContext.trim()).append("\n")
@@ -419,6 +441,7 @@ object SwarmTeamBuilder {
             Rules:
             - Read every specialist's post from the Swarm Board carefully.
             - Combine the strongest insights, resolve any contradictions, fix errors spotted by reviewers, and produce ONE authoritative, ready-to-use final answer.
+            - If a remote GitHub repository is attached and code edits are required, include the final complete updated files inside ```file:<relative/path> ... ``` blocks so they can be pushed as a Pull Request.
             - Write in the user's language using clean Markdown. Do not say "As an AI"; speak directly as the unified team answer.
             """.trimIndent()
         } else {
@@ -428,6 +451,7 @@ object SwarmTeamBuilder {
             Kurallar:
             - Ortak Swarm Panosundaki tüm uzmanların çıktılarını dikkatle değerlendir.
             - En güçlü fikirleri birleştir, çelişkileri çöz, denetçinin bulduğu hataları düzelt ve kullanıcıya TEK, eksiksiz, doğrudan kullanılabilir nihai cevabı üret.
+            - Uzak bir GitHub reposu bağlıysa ve kod değişikliği gerekiyorsa, son güncel dosyaların tam içeriğini ```file:<goreli/yol> ... ``` blokları içinde ver (böylece tek tıkla Pull Request açılabilir).
             - Kullanıcının dilinde temiz Markdown ile yanıt ver.
             """.trimIndent()
         }
@@ -438,11 +462,16 @@ object SwarmTeamBuilder {
         taskPrompt: String,
         webContext: String?,
         allWorkerPosts: List<SwarmBoardEntry>,
-        isEnglish: Boolean
+        isEnglish: Boolean,
+        repoContext: String? = null
     ): String {
         val sb = StringBuilder()
         sb.append(if (isEnglish) "### ORIGINAL USER TASK\n" else "### ASIL KULLANICI GÖREVİ\n")
         sb.append(taskPrompt.trim()).append("\n")
+
+        if (!repoContext.isNullOrBlank()) {
+            sb.append("\n").append(repoContext.trim()).append("\n")
+        }
 
         if (!webContext.isNullOrBlank()) {
             sb.append("\n").append(webContext.trim()).append("\n")

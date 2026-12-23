@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.UUID
 
@@ -102,6 +103,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val webResearchEngine = app.webResearchEngine
     private val sdEngineClient = app.sdEngineClient
     private val cloudImageClient = app.cloudImageClient
+    private val gitHubRepoClient = com.localgem.app.swarm.GitHubRepoClient()
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
@@ -159,6 +161,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             apiProviders.collect { ensureSwarmTeamReady() }
+        }
+        viewModelScope.launch {
+            settings.collect { st ->
+                _swarmState.update { sw ->
+                    sw.copy(
+                        hasGitHubToken = st.githubToken.isNotBlank(),
+                        githubUsername = st.githubUsername.ifBlank { sw.githubUsername },
+                        attachedRepo = if (sw.attachedRepo.isBlank()) st.githubRepo else sw.attachedRepo,
+                        attachedBranch = if (sw.attachedBranch.isBlank()) st.githubBranch else sw.attachedBranch
+                    )
+                }
+            }
         }
     }
 
@@ -422,227 +436,270 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val webSourcesJson = if (webSources.isNotEmpty()) WebResearchEngine.serializeSources(webSources) else null
 
-            // 3A. Branch: CLOUD API STREAMING (0 MB local RAM, instant response!)
-            if (chosenProfile.isCloudApi()) {
-                val provider = apiProviders.value.find { it.id == chosenProfile.apiProviderId }
-                if (provider == null || !provider.isReadyToUse()) {
-                    _uiState.update {
-                        it.copy(
-                            isLoadingModel = false,
-                            statusTextTr = null,
-                            bannerMessageTr = "${chosenProfile.nickname} için bağlı API sağlayıcısı aktif değil."
-                        )
+            // 3. Automatic Multi-AI Failover Loop (if an AI errors, hits rate-limit, or returns empty -> auto-switch to next AI!)
+            val failoverChain = com.localgem.app.cloud.AiFailoverPlanner.buildFallbackChain(
+                primary = chosenProfile,
+                allUsable = profiles,
+                maxAttempts = 4
+            )
+            val isEn = curSettings.appLanguage.resolveIsEnglish()
+            var lastFailureMsg: String? = null
+            val failedNames = mutableListOf<String>()
+
+            for ((attemptIdx, candidate) in failoverChain.withIndex()) {
+                val isFallbackAttempt = attemptIdx > 0
+                val attemptBadgeBase = if (isFallbackAttempt) {
+                    val failTag = if (isEn) {
+                        "🔄 Auto-Failover (${chosenProfile.nickname} → ${candidate.nickname})"
+                    } else {
+                        "🔄 Oto-Yedek (${chosenProfile.nickname} → ${candidate.nickname})"
                     }
-                    return@launch
+                    if (webSources.isNotEmpty()) "$failTag · 🌐 ${webSources.size}" else failTag
+                } else {
+                    effectiveRoutingBadge
                 }
 
-                val cloudBadge = "$effectiveRoutingBadge · ${provider.displayName}"
-                _uiState.update {
-                    it.copy(
-                        isLoadingModel = false,
-                        isGenerating = true,
-                        statusTextTr = null,
-                        streamingRawText = "",
-                        activeGeneratingProfile = chosenProfile,
-                        activeRoutingBadge = cloudBadge,
-                        activeWebSources = webSources
-                    )
+                if (isFallbackAttempt) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingModel = true,
+                            isGenerating = false,
+                            streamingRawText = "",
+                            activeGeneratingProfile = candidate,
+                            activeRoutingBadge = attemptBadgeBase,
+                            statusTextTr = if (isEn) {
+                                "🔄 ${failedNames.lastOrNull().orEmpty()} didn't reply — trying ${candidate.emoji} ${candidate.nickname} (${attemptIdx + 1}/${failoverChain.size})..."
+                            } else {
+                                "🔄 ${failedNames.lastOrNull().orEmpty()} yanıt vermedi — ${candidate.emoji} ${candidate.nickname} deneniyor (${attemptIdx + 1}/${failoverChain.size})..."
+                            }
+                        )
+                    }
                 }
 
                 val rawBuffer = StringBuilder()
-                cloudApiClient.streamChat(
-                    provider = provider,
-                    modelId = chosenProfile.remoteModelId.orEmpty(),
-                    systemPrompt = chosenProfile.systemPrompt,
-                    history = historyBefore,
-                    userPrompt = effectiveUserPrompt,
-                    temperature = chosenProfile.temperature,
-                    topP = chosenProfile.topP,
-                    maxTokens = chosenProfile.maxTokens.coerceAtLeast(2048)
-                ).collect { event ->
-                    handleStreamEvent(
-                        event = event,
-                        rawBuffer = rawBuffer,
-                        sessionId = sessionId,
-                        chosenProfile = chosenProfile,
-                        routingBadge = cloudBadge,
-                        webSourcesJson = webSourcesJson
-                    )
-                }
-                return@launch
-            }
+                var streamError: String? = null
+                var finalTps = 0f
+                var wasAborted = false
+                var finalBadge = attemptBadgeBase
 
-            // 3B. Branch: LOCAL GGUF ON-DEVICE ENGINE (with Mi 13 Pro SystemUI RAM protection)
-            val needsLoad = engineState.value.loadedModelPath != chosenProfile.localFilePath
-            if (needsLoad) {
-                _uiState.update {
-                    it.copy(
-                        isLoadingModel = true,
-                        activeGeneratingProfile = chosenProfile,
-                        activeRoutingBadge = effectiveRoutingBadge,
-                        activeWebSources = webSources,
-                        statusTextTr = "${chosenProfile.emoji} ${chosenProfile.nickname} güvenli bellek kontrolü yapılıyor..."
-                    )
-                }
+                if (candidate.isCloudApi()) {
+                    val provider = apiProviders.value.find { it.id == candidate.apiProviderId }
+                    if (provider == null || !provider.isReadyToUse()) {
+                        lastFailureMsg = "${candidate.nickname} için bağlı API sağlayıcısı aktif değil."
+                        failedNames.add(candidate.nickname)
+                        continue
+                    }
 
-                if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && chosenProfile.fileSizeBytes > 3_500_000_000L) {
-                    TempRootHelper.dropCleanPageCaches()
-                }
-
-                val freshTelemetry = DeviceGuard.readTelemetry(app, curSettings.toSafetyPolicy())
-                val memCheck = DeviceGuard.checkModelLoadSafety(
-                    availableRamMb = freshTelemetry.availableRamMb,
-                    modelFileBytes = chosenProfile.fileSizeBytes,
-                    requestedCtx = chosenProfile.contextSize,
-                    policy = curSettings.toSafetyPolicy()
-                )
-
-                if (memCheck.verdict == LoadSafetyVerdict.BLOCKED_OOM_RISK) {
+                    finalBadge = "$attemptBadgeBase · ${provider.displayName}"
                     _uiState.update {
                         it.copy(
                             isLoadingModel = false,
+                            isGenerating = true,
                             statusTextTr = null,
-                            activeWebSources = emptyList(),
-                            bannerMessageTr = memCheck.reasonTr
+                            streamingRawText = "",
+                            activeGeneratingProfile = candidate,
+                            activeRoutingBadge = finalBadge,
+                            activeWebSources = webSources
                         )
+                    }
+
+                    cloudApiClient.streamChat(
+                        provider = provider,
+                        modelId = candidate.remoteModelId.orEmpty(),
+                        systemPrompt = candidate.systemPrompt,
+                        history = historyBefore,
+                        userPrompt = effectiveUserPrompt,
+                        temperature = candidate.temperature,
+                        topP = candidate.topP,
+                        maxTokens = candidate.maxTokens.coerceAtLeast(2048)
+                    ).collect { event ->
+                        when (event) {
+                            is StreamEvent.Token -> {
+                                rawBuffer.append(event.chunk)
+                                _uiState.update { it.copy(streamingRawText = rawBuffer.toString()) }
+                            }
+                            is StreamEvent.ThermalNotice -> {
+                                _uiState.update { it.copy(bannerMessageTr = event.notice) }
+                            }
+                            is StreamEvent.Error -> {
+                                streamError = event.message
+                            }
+                            is StreamEvent.Completed -> {
+                                finalTps = event.tokensPerSec
+                                wasAborted = event.wasAborted
+                            }
+                        }
+                    }
+                } else {
+                    // Local GGUF On-Device Engine (with universal RAM & Thermal protection)
+                    val freshTelemetry = DeviceGuard.readTelemetry(app, curSettings.toSafetyPolicy())
+                    if (freshTelemetry.thermalState == ThermalState.CRITICAL) {
+                        lastFailureMsg = "Cihaz sıcak (${String.format("%.1f", freshTelemetry.batteryTempC)}°C), yerel model atlandı."
+                        failedNames.add(candidate.nickname)
+                        continue
+                    }
+
+                    val needsLoad = engineState.value.loadedModelPath != candidate.localFilePath
+                    if (needsLoad) {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingModel = true,
+                                isGenerating = false,
+                                activeGeneratingProfile = candidate,
+                                activeRoutingBadge = finalBadge,
+                                activeWebSources = webSources,
+                                statusTextTr = "${candidate.emoji} ${candidate.nickname} güvenli bellek kontrolü yapılıyor..."
+                            )
+                        }
+                        if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && candidate.fileSizeBytes > 3_500_000_000L) {
+                            TempRootHelper.dropCleanPageCaches()
+                        }
+                        val memCheck = DeviceGuard.checkModelLoadSafety(
+                            availableRamMb = freshTelemetry.availableRamMb,
+                            modelFileBytes = candidate.fileSizeBytes,
+                            requestedCtx = candidate.contextSize,
+                            policy = curSettings.toSafetyPolicy()
+                        )
+                        if (memCheck.verdict == LoadSafetyVerdict.BLOCKED_OOM_RISK) {
+                            lastFailureMsg = memCheck.reasonTr
+                            failedNames.add(candidate.nickname)
+                            continue
+                        }
+                        if (memCheck.verdict == LoadSafetyVerdict.TIGHT_REDUCE_CTX) {
+                            _uiState.update { it.copy(bannerMessageTr = memCheck.reasonTr) }
+                        }
+                        _uiState.update {
+                            it.copy(statusTextTr = "${candidate.emoji} ${candidate.nickname} belleğe yükleniyor (${memCheck.recommendedCtx} ctx)...")
+                        }
+                        val rc = engineClient.loadModel(
+                            modelPath = candidate.localFilePath,
+                            nCtx = memCheck.recommendedCtx,
+                            nBatch = 256,
+                            nThreads = freshTelemetry.recommendedThreads,
+                            kvQuantQ8 = curSettings.kvQuantQ8,
+                            useMmap = true
+                        )
+                        if (rc != 0) {
+                            lastFailureMsg = "Yerel model yüklenemedi (kod: $rc)."
+                            failedNames.add(candidate.nickname)
+                            continue
+                        }
+                        val enginePid = engineState.value.enginePid
+                        if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && enginePid > 1) {
+                            TempRootHelper.markEngineProcessSacrificial(enginePid)
+                        }
+                    }
+
+                    val shouldResetEngineContext = (lastEngineSessionId != sessionId) || (lastEngineProfileId != candidate.id)
+                    lastEngineSessionId = sessionId
+                    lastEngineProfileId = candidate.id
+
+                    _uiState.update {
+                        it.copy(
+                            isLoadingModel = false,
+                            isGenerating = true,
+                            statusTextTr = null,
+                            streamingRawText = "",
+                            activeGeneratingProfile = candidate,
+                            activeRoutingBadge = finalBadge,
+                            activeWebSources = webSources
+                        )
+                    }
+
+                    engineClient.streamReply(
+                        systemPrompt = candidate.systemPrompt,
+                        userPrompt = effectiveUserPrompt,
+                        temperature = candidate.temperature,
+                        topP = candidate.topP,
+                        repeatPenalty = candidate.repeatPenalty,
+                        maxTokens = candidate.maxTokens,
+                        resetSessionFirst = shouldResetEngineContext
+                    ).collect { event ->
+                        when (event) {
+                            is StreamEvent.Token -> {
+                                rawBuffer.append(event.chunk)
+                                _uiState.update { it.copy(streamingRawText = rawBuffer.toString()) }
+                            }
+                            is StreamEvent.ThermalNotice -> {
+                                _uiState.update { it.copy(bannerMessageTr = event.notice) }
+                            }
+                            is StreamEvent.Error -> {
+                                streamError = event.message
+                            }
+                            is StreamEvent.Completed -> {
+                                finalTps = event.tokensPerSec
+                                wasAborted = event.wasAborted
+                            }
+                        }
+                    }
+                }
+
+                // Check if candidate succeeded or user intentionally stopped generation
+                val hasOutput = rawBuffer.toString().trim().isNotEmpty()
+                if (wasAborted || (streamError == null && hasOutput)) {
+                    val (thinking, answer) = splitThinkTags(rawBuffer.toString())
+                    val finalAnswer = answer.ifBlank {
+                        if (wasAborted) "(Üretim durduruldu)" else "(Boş yanıt)"
+                    }
+                    chatDao.upsertMessage(
+                        ChatMessageEntity(
+                            id = UUID.randomUUID().toString(),
+                            sessionId = sessionId,
+                            role = "assistant",
+                            content = finalAnswer,
+                            thinkingContent = thinking.ifBlank { null },
+                            profileId = candidate.id,
+                            modelNickname = candidate.nickname,
+                            modelEmoji = candidate.emoji,
+                            routingBadge = finalBadge,
+                            tokensPerSec = finalTps,
+                            timestamp = System.currentTimeMillis(),
+                            webSourcesJson = webSourcesJson
+                        )
+                    )
+                    _uiState.update {
+                        it.copy(
+                            isLoadingModel = false,
+                            isGenerating = false,
+                            statusTextTr = null,
+                            streamingRawText = "",
+                            activeGeneratingProfile = null,
+                            activeRoutingBadge = null,
+                            activeWebSources = emptyList(),
+                            bannerMessageTr = if (isFallbackAttempt) {
+                                if (isEn) "🔄 Auto-switched to ${candidate.emoji} ${candidate.nickname} after ${failedNames.joinToString(", ")} failed."
+                                else "🔄 ${failedNames.joinToString(", ")} yanıt vermediği için otomatik olarak ${candidate.emoji} ${candidate.nickname} yanıtladı."
+                            } else it.bannerMessageTr
+                        )
+                    }
+                    if (!candidate.isCloudApi()) {
+                        scheduleIdleAutoUnload()
                     }
                     return@launch
                 }
 
-                if (memCheck.verdict == LoadSafetyVerdict.TIGHT_REDUCE_CTX) {
-                    _uiState.update { it.copy(bannerMessageTr = memCheck.reasonTr) }
-                }
-
-                _uiState.update {
-                    it.copy(statusTextTr = "${chosenProfile.emoji} ${chosenProfile.nickname} belleğe yükleniyor (${memCheck.recommendedCtx} ctx)...")
-                }
-
-                val rc = engineClient.loadModel(
-                    modelPath = chosenProfile.localFilePath,
-                    nCtx = memCheck.recommendedCtx,
-                    nBatch = 256,
-                    nThreads = freshTelemetry.recommendedThreads,
-                    kvQuantQ8 = curSettings.kvQuantQ8,
-                    useMmap = true
-                )
-
-                if (rc != 0) {
-                    _uiState.update {
-                        it.copy(
-                            isLoadingModel = false,
-                            statusTextTr = null,
-                            activeWebSources = emptyList(),
-                            bannerMessageTr = "Model yüklenemedi (kod: $rc). Dosya bozuk veya RAM yetersiz olabilir."
-                        )
-                    }
-                    return@launch
-                }
-
-                val enginePid = engineState.value.enginePid
-                if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && enginePid > 1) {
-                    TempRootHelper.markEngineProcessSacrificial(enginePid)
-                }
+                // Otherwise record failure and automatically move on to the next AI in failoverChain
+                lastFailureMsg = streamError ?: if (isEn) "${candidate.nickname} returned an empty reply." else "${candidate.nickname} boş yanıt döndürdü."
+                failedNames.add(candidate.nickname)
             }
 
-            val shouldResetEngineContext = (lastEngineSessionId != sessionId) || (lastEngineProfileId != chosenProfile.id)
-            lastEngineSessionId = sessionId
-            lastEngineProfileId = chosenProfile.id
-
+            // All failover candidates failed
             _uiState.update {
                 it.copy(
                     isLoadingModel = false,
-                    isGenerating = true,
+                    isGenerating = false,
                     statusTextTr = null,
                     streamingRawText = "",
-                    activeGeneratingProfile = chosenProfile,
-                    activeRoutingBadge = effectiveRoutingBadge,
-                    activeWebSources = webSources
+                    activeGeneratingProfile = null,
+                    activeRoutingBadge = null,
+                    activeWebSources = emptyList(),
+                    bannerMessageTr = if (failedNames.size > 1) {
+                        if (isEn) "All ${failedNames.size} AIs failed (${failedNames.joinToString(" → ")}): ${lastFailureMsg.orEmpty()}"
+                        else "Denenen ${failedNames.size} AI yanıt veremedi (${failedNames.joinToString(" → ")}): ${lastFailureMsg.orEmpty()}"
+                    } else {
+                        lastFailureMsg ?: "AI yanıt vermedi."
+                    }
                 )
-            }
-
-            val rawBuffer = StringBuilder()
-            engineClient.streamReply(
-                systemPrompt = chosenProfile.systemPrompt,
-                userPrompt = effectiveUserPrompt,
-                temperature = chosenProfile.temperature,
-                topP = chosenProfile.topP,
-                repeatPenalty = chosenProfile.repeatPenalty,
-                maxTokens = chosenProfile.maxTokens,
-                resetSessionFirst = shouldResetEngineContext
-            ).collect { event ->
-                handleStreamEvent(
-                    event = event,
-                    rawBuffer = rawBuffer,
-                    sessionId = sessionId,
-                    chosenProfile = chosenProfile,
-                    routingBadge = effectiveRoutingBadge,
-                    webSourcesJson = webSourcesJson
-                )
-            }
-        }
-    }
-
-    private suspend fun handleStreamEvent(
-        event: StreamEvent,
-        rawBuffer: StringBuilder,
-        sessionId: String,
-        chosenProfile: AiProfileEntity,
-        routingBadge: String,
-        webSourcesJson: String?
-    ) {
-        when (event) {
-            is StreamEvent.Token -> {
-                rawBuffer.append(event.chunk)
-                _uiState.update { it.copy(streamingRawText = rawBuffer.toString()) }
-            }
-            is StreamEvent.ThermalNotice -> {
-                _uiState.update { it.copy(bannerMessageTr = event.notice) }
-            }
-            is StreamEvent.Error -> {
-                _uiState.update {
-                    it.copy(
-                        isGenerating = false,
-                        streamingRawText = "",
-                        activeGeneratingProfile = null,
-                        activeRoutingBadge = null,
-                        activeWebSources = emptyList(),
-                        bannerMessageTr = event.message
-                    )
-                }
-            }
-            is StreamEvent.Completed -> {
-                val (thinking, answer) = splitThinkTags(rawBuffer.toString())
-                val finalAnswer = answer.ifBlank {
-                    if (event.wasAborted) "(Üretim durduruldu)" else "(Boş yanıt)"
-                }
-                chatDao.upsertMessage(
-                    ChatMessageEntity(
-                        id = UUID.randomUUID().toString(),
-                        sessionId = sessionId,
-                        role = "assistant",
-                        content = finalAnswer,
-                        thinkingContent = thinking.ifBlank { null },
-                        profileId = chosenProfile.id,
-                        modelNickname = chosenProfile.nickname,
-                        modelEmoji = chosenProfile.emoji,
-                        routingBadge = routingBadge,
-                        tokensPerSec = event.tokensPerSec,
-                        timestamp = System.currentTimeMillis(),
-                        webSourcesJson = webSourcesJson
-                    )
-                )
-                _uiState.update {
-                    it.copy(
-                        isGenerating = false,
-                        streamingRawText = "",
-                        activeGeneratingProfile = null,
-                        activeRoutingBadge = null,
-                        activeWebSources = emptyList()
-                    )
-                }
-                if (!chosenProfile.isCloudApi()) {
-                    scheduleIdleAutoUnload()
-                }
             }
         }
     }
@@ -1508,8 +1565,210 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 boardEntries = emptyList(),
                 webSources = emptyList(),
+                lastRunFetchedFiles = emptyList(),
+                proposedEdits = emptyList(),
+                lastPrResult = null,
                 phaseLabel = null,
                 errorText = null
+            )
+        }
+    }
+
+    fun connectGitHubToken(rawToken: String) {
+        val clean = rawToken.trim()
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        if (clean.isEmpty()) {
+            _swarmState.update {
+                it.copy(githubError = if (isEn) "Paste a GitHub Personal Access Token (ghp_... / github_pat_...)." else "Lütfen bir GitHub Token (ghp_... / github_pat_...) girin.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _swarmState.update { it.copy(isLoadingGitHub = true, githubError = null) }
+            gitHubRepoClient.verifyTokenAndListRepos(clean).fold(
+                onSuccess = { auth ->
+                    settingsStore.updateGitHubCredentials(clean, auth.username)
+                    _swarmState.update {
+                        it.copy(
+                            isLoadingGitHub = false,
+                            hasGitHubToken = true,
+                            githubUsername = auth.username,
+                            githubRepos = auth.repos,
+                            githubError = null
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(
+                            bannerMessageTr = if (isEn) {
+                                "🐙 Connected to GitHub as @${auth.username} (${auth.repos.size} repos loaded)."
+                            } else {
+                                "🐙 GitHub bağlandı: @${auth.username} (${auth.repos.size} repo yüklendi)."
+                            }
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _swarmState.update {
+                        it.copy(isLoadingGitHub = false, githubError = err.message)
+                    }
+                }
+            )
+        }
+    }
+
+    fun refreshGitHubRepos() {
+        val token = settings.value.githubToken
+        if (token.isBlank()) return
+        connectGitHubToken(token)
+    }
+
+    fun disconnectGitHub() {
+        viewModelScope.launch {
+            settingsStore.updateGitHubCredentials("", "")
+            val isEn = settings.value.appLanguage.resolveIsEnglish()
+            _swarmState.update {
+                it.copy(
+                    hasGitHubToken = false,
+                    githubUsername = "",
+                    githubRepos = emptyList(),
+                    githubError = null
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    bannerMessageTr = if (isEn) "GitHub token disconnected." else "GitHub bağlantısı kaldırıldı."
+                )
+            }
+        }
+    }
+
+    fun attachGitHubRepo(repoInput: String, branch: String? = null) {
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        val token = settings.value.githubToken.ifBlank { null }
+        viewModelScope.launch {
+            _swarmState.update { it.copy(isLoadingGitHub = true, githubError = null) }
+            gitHubRepoClient.fetchRepoTree(repoInput, branch, token).fold(
+                onSuccess = { snap ->
+                    settingsStore.updateGitHubRepo(snap.ownerRepo, snap.branch)
+                    _swarmState.update { st ->
+                        val keepSelected = if (st.attachedRepo == snap.ownerRepo && st.attachedBranch == snap.branch) {
+                            st.selectedRepoFiles.filter { it in snap.filePaths }.toSet()
+                        } else emptySet()
+                        st.copy(
+                            isLoadingGitHub = false,
+                            attachedRepo = snap.ownerRepo,
+                            attachedBranch = snap.branch,
+                            availableBranches = snap.availableBranches,
+                            repoDescription = snap.description,
+                            repoIsPrivate = snap.isPrivate,
+                            repoFilePaths = snap.filePaths,
+                            selectedRepoFiles = keepSelected,
+                            githubError = null,
+                            lastPrResult = null
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(
+                            bannerMessageTr = if (isEn) {
+                                "🐙 Attached ${snap.ownerRepo} (${snap.branch}) — ${snap.filePaths.size} code files indexed off-device!"
+                            } else {
+                                "🐙 Repo bağlandı: ${snap.ownerRepo} (${snap.branch}) — ${snap.filePaths.size} kod dosyası cihaz dışı indekslendi!"
+                            }
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _swarmState.update {
+                        it.copy(isLoadingGitHub = false, githubError = err.message)
+                    }
+                }
+            )
+        }
+    }
+
+    fun detachGitHubRepo() {
+        viewModelScope.launch {
+            settingsStore.updateGitHubRepo("", "")
+            _swarmState.update {
+                it.copy(
+                    attachedRepo = "",
+                    attachedBranch = "",
+                    availableBranches = emptyList(),
+                    repoDescription = "",
+                    repoIsPrivate = false,
+                    repoFilePaths = emptyList(),
+                    selectedRepoFiles = emptySet(),
+                    lastRunFetchedFiles = emptyList(),
+                    proposedEdits = emptyList(),
+                    lastPrResult = null,
+                    githubError = null
+                )
+            }
+        }
+    }
+
+    fun toggleGitHubFileSelection(path: String) {
+        _swarmState.update { st ->
+            val next = if (path in st.selectedRepoFiles) {
+                st.selectedRepoFiles - path
+            } else if (st.selectedRepoFiles.size < 10) {
+                st.selectedRepoFiles + path
+            } else {
+                st.selectedRepoFiles
+            }
+            st.copy(selectedRepoFiles = next)
+        }
+    }
+
+    fun clearGitHubFileSelection() {
+        _swarmState.update { it.copy(selectedRepoFiles = emptySet()) }
+    }
+
+    fun pushSwarmEditsToGitHubPr(branchName: String, commitMessage: String, prTitle: String) {
+        val st = _swarmState.value
+        val isEn = settings.value.appLanguage.resolveIsEnglish()
+        val token = settings.value.githubToken
+        if (st.attachedRepo.isBlank() || st.proposedEdits.isEmpty() || st.isPushingPr) return
+        if (token.isBlank()) {
+            _swarmState.update {
+                it.copy(githubError = if (isEn) "Connect a GitHub Token in the GitHub tab to push branches & PRs." else "Branch ve PR göndermek için önce GitHub sekmesinden Token bağlayın.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _swarmState.update { it.copy(isPushingPr = true, githubError = null, lastPrResult = null) }
+            val prBody = buildString {
+                append("Created by **LocalGem AI Swarm** (off-device remote workspace).\n\n")
+                append("**Task:** ${st.lastTaskPrompt}\n\n")
+                append("**Updated files:**\n")
+                st.proposedEdits.forEach { append("- `${it.path}`\n") }
+            }
+            gitHubRepoClient.commitEditsAndCreatePr(
+                ownerRepo = st.attachedRepo,
+                baseBranch = st.attachedBranch.ifBlank { "main" },
+                newBranch = branchName,
+                commitMessage = commitMessage.trim().ifBlank { "Swarm update" },
+                prTitle = prTitle.trim().ifBlank { "🐝 Swarm: ${st.lastTaskPrompt.take(60)}" },
+                prBody = prBody,
+                edits = st.proposedEdits,
+                token = token
+            ).fold(
+                onSuccess = { pr ->
+                    _swarmState.update { it.copy(isPushingPr = false, lastPrResult = pr, githubError = null) }
+                    _uiState.update {
+                        it.copy(
+                            bannerMessageTr = if (isEn) {
+                                "🚀 Opened PR #${pr.prNumber} on ${st.attachedRepo} (${pr.committedFiles.size} files)!"
+                            } else {
+                                "🚀 GitHub PR #${pr.prNumber} açıldı (${pr.committedFiles.size} dosya commit edildi)!"
+                            }
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _swarmState.update { it.copy(isPushingPr = false, githubError = err.message) }
+                    _uiState.update { it.copy(bannerMessageTr = err.message) }
+                }
             )
         }
     }
@@ -1573,12 +1832,70 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lastTaskPrompt = taskPrompt,
                     boardEntries = emptyList(),
                     webSources = emptyList(),
+                    lastRunFetchedFiles = emptyList(),
+                    proposedEdits = emptyList(),
+                    lastPrResult = null,
                     errorText = null,
                     phaseLabel = if (isEn) "Initializing Swarm Board..." else "Swarm Panosu hazırlanıyor..."
                 )
             }
 
             try {
+                // Optional Off-Device GitHub Repository Context
+                var repoContext: String? = null
+                if (snapshot.attachedRepo.isNotBlank()) {
+                    val token = settings.value.githubToken.ifBlank { null }
+                    _swarmState.update {
+                        it.copy(
+                            phaseLabel = if (isEn) "🐙 Reading remote repo ${snapshot.attachedRepo}..."
+                            else "🐙 Uzak GitHub reposu okunuyor: ${snapshot.attachedRepo}..."
+                        )
+                    }
+                    var filePaths = snapshot.repoFilePaths
+                    var activeBranch = snapshot.attachedBranch.ifBlank { "main" }
+                    if (filePaths.isEmpty()) {
+                        val treeRes = gitHubRepoClient.fetchRepoTree(snapshot.attachedRepo, activeBranch, token)
+                        treeRes.onSuccess { snap ->
+                            filePaths = snap.filePaths
+                            activeBranch = snap.branch
+                            _swarmState.update {
+                                it.copy(
+                                    attachedBranch = snap.branch,
+                                    availableBranches = snap.availableBranches,
+                                    repoFilePaths = snap.filePaths,
+                                    repoDescription = snap.description,
+                                    repoIsPrivate = snap.isPrivate
+                                )
+                            }
+                        }
+                    }
+                    val targetFiles = if (snapshot.selectedRepoFiles.isNotEmpty()) {
+                        snapshot.selectedRepoFiles.toList()
+                    } else {
+                        com.localgem.app.swarm.GitHubRepoClient.selectRelevantFiles(
+                            filePaths = filePaths,
+                            taskPrompt = taskPrompt,
+                            maxFiles = 8
+                        )
+                    }
+                    val fetchedMap = if (targetFiles.isNotEmpty()) {
+                        gitHubRepoClient.fetchFileContents(
+                            ownerRepo = snapshot.attachedRepo,
+                            branch = activeBranch,
+                            paths = targetFiles,
+                            token = token
+                        )
+                    } else emptyMap()
+                    _swarmState.update { it.copy(lastRunFetchedFiles = fetchedMap.keys.toList()) }
+                    repoContext = com.localgem.app.swarm.GitHubRepoClient.buildRepoContextBlock(
+                        ownerRepo = snapshot.attachedRepo,
+                        branch = activeBranch,
+                        allPaths = filePaths,
+                        fileContents = fetchedMap,
+                        isEnglish = isEn
+                    )
+                }
+
                 // Optional shared live Web Research for the entire Swarm team
                 var webContext: String? = null
                 if (snapshot.useWebResearch) {
@@ -1621,20 +1938,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                orchestrator.executeSwarm(
+                val finalEntries = orchestrator.executeSwarm(
                     taskPrompt = taskPrompt,
                     mode = snapshot.mode,
                     members = members,
                     profilesById = profilesById,
                     webContext = webContext,
                     isEnglish = isEn,
-                    listener = listener
+                    listener = listener,
+                    repoContext = repoContext
                 )
+
+                // Extract proposed ```file:path``` edits when working on a connected GitHub repo
+                val extractedEdits = if (snapshot.attachedRepo.isNotBlank()) {
+                    val combinedText = finalEntries
+                        .filter { it.status == com.localgem.app.swarm.SwarmAgentStatus.DONE }
+                        .joinToString("\n\n") { it.rawText }
+                    com.localgem.app.swarm.GitHubRepoClient.parseProposedFileEdits(combinedText)
+                } else emptyList()
 
                 _swarmState.update {
                     it.copy(
                         isRunning = false,
-                        phaseLabel = if (isEn) "✅ Swarm completed!" else "✅ Swarm iş birliği tamamlandı!"
+                        proposedEdits = extractedEdits,
+                        phaseLabel = if (isEn) {
+                            if (extractedEdits.isNotEmpty()) "✅ Swarm completed! ${extractedEdits.size} file edit(s) ready for GitHub PR."
+                            else "✅ Swarm completed!"
+                        } else {
+                            if (extractedEdits.isNotEmpty()) "✅ Swarm tamamlandı! ${extractedEdits.size} dosya değişikliği GitHub PR için hazır."
+                            else "✅ Swarm iş birliği tamamlandı!"
+                        }
                     )
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -1651,7 +1984,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val swarmLocalFailoverMutex = kotlinx.coroutines.sync.Mutex()
+
     private suspend fun runSwarmAgent(
+        profile: AiProfileEntity,
+        systemPrompt: String,
+        userPrompt: String,
+        onToken: (String) -> Unit
+    ): Result<com.localgem.app.swarm.SwarmAgentRunResult> {
+        val chain = com.localgem.app.cloud.AiFailoverPlanner.buildFallbackChain(
+            primary = profile,
+            allUsable = validUsableProfiles(),
+            maxAttempts = 3
+        )
+        var lastError: Throwable? = null
+
+        for ((idx, candidate) in chain.withIndex()) {
+            val isFallback = idx > 0
+            val attemptResult = runSingleSwarmCandidate(
+                profile = candidate,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                onToken = onToken
+            )
+            if (attemptResult.isSuccess) {
+                val res = attemptResult.getOrThrow()
+                if (res.fullText.isNotBlank()) {
+                    val modelLabel = if (candidate.isCloudApi()) {
+                        candidate.remoteModelId ?: candidate.baseModelName
+                    } else {
+                        candidate.baseModelName
+                    }
+                    return Result.success(
+                        res.copy(
+                            fallbackNickname = if (isFallback) candidate.nickname else null,
+                            fallbackModelLabel = if (isFallback) modelLabel else null
+                        )
+                    )
+                }
+                lastError = IllegalStateException("${candidate.nickname} boş yanıt döndürdü.")
+            } else {
+                lastError = attemptResult.exceptionOrNull()
+            }
+        }
+        return Result.failure(lastError ?: IllegalStateException("${profile.nickname} yanıt veremedi."))
+    }
+
+    private suspend fun runSingleSwarmCandidate(
         profile: AiProfileEntity,
         systemPrompt: String,
         userPrompt: String,
@@ -1687,64 +2066,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } else {
-            // Local GGUF execution (already serialized by SwarmOrchestrator's localEngineMutex)
-            val curSettings = settings.value
-            val needsLoad = engineState.value.loadedModelPath != profile.localFilePath
-            if (needsLoad) {
-                if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && profile.fileSizeBytes > 3_500_000_000L) {
-                    TempRootHelper.dropCleanPageCaches()
-                }
-                val freshTelemetry = DeviceGuard.readTelemetry(app, curSettings.toSafetyPolicy())
-                val memCheck = DeviceGuard.checkModelLoadSafety(
-                    availableRamMb = freshTelemetry.availableRamMb,
-                    modelFileBytes = profile.fileSizeBytes,
-                    requestedCtx = profile.contextSize,
-                    policy = curSettings.toSafetyPolicy()
-                )
-                if (memCheck.verdict == LoadSafetyVerdict.BLOCKED_OOM_RISK) {
-                    return Result.failure(IllegalStateException(memCheck.reasonTr))
-                }
-                val rc = engineClient.loadModel(
-                    modelPath = profile.localFilePath,
-                    nCtx = memCheck.recommendedCtx,
-                    nBatch = 256,
-                    nThreads = freshTelemetry.recommendedThreads,
-                    kvQuantQ8 = curSettings.kvQuantQ8,
-                    useMmap = true
-                )
-                if (rc != 0) {
-                    return Result.failure(IllegalStateException("Yerel model yüklenemedi (kod: $rc)."))
-                }
-                val enginePid = engineState.value.enginePid
-                if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && enginePid > 1) {
-                    TempRootHelper.markEngineProcessSacrificial(enginePid)
-                }
-            }
-
-            // Force fresh KV cache for each Swarm turn and invalidate ChatSession cache
-            lastEngineSessionId = null
-            lastEngineProfileId = profile.id
-
-            engineClient.streamReply(
-                systemPrompt = systemPrompt,
-                userPrompt = userPrompt,
-                temperature = profile.temperature,
-                topP = profile.topP,
-                repeatPenalty = profile.repeatPenalty,
-                maxTokens = profile.maxTokens.coerceAtMost(2048),
-                resetSessionFirst = true
-            ).collect { ev ->
-                when (ev) {
-                    is StreamEvent.Token -> {
-                        buf.append(ev.chunk)
-                        onToken(ev.chunk)
+            // Local GGUF execution guarded by Mutex so even failover never loads two GGUFs simultaneously
+            swarmLocalFailoverMutex.withLock {
+                val curSettings = settings.value
+                val needsLoad = engineState.value.loadedModelPath != profile.localFilePath
+                if (needsLoad) {
+                    if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && profile.fileSizeBytes > 3_500_000_000L) {
+                        TempRootHelper.dropCleanPageCaches()
                     }
-                    is StreamEvent.Completed -> finalTps = ev.tokensPerSec
-                    is StreamEvent.Error -> streamError = ev.message
-                    is StreamEvent.ThermalNotice -> Unit
+                    val freshTelemetry = DeviceGuard.readTelemetry(app, curSettings.toSafetyPolicy())
+                    val memCheck = DeviceGuard.checkModelLoadSafety(
+                        availableRamMb = freshTelemetry.availableRamMb,
+                        modelFileBytes = profile.fileSizeBytes,
+                        requestedCtx = profile.contextSize,
+                        policy = curSettings.toSafetyPolicy()
+                    )
+                    if (memCheck.verdict == LoadSafetyVerdict.BLOCKED_OOM_RISK) {
+                        streamError = memCheck.reasonTr
+                        return@withLock
+                    }
+                    val rc = engineClient.loadModel(
+                        modelPath = profile.localFilePath,
+                        nCtx = memCheck.recommendedCtx,
+                        nBatch = 256,
+                        nThreads = freshTelemetry.recommendedThreads,
+                        kvQuantQ8 = curSettings.kvQuantQ8,
+                        useMmap = true
+                    )
+                    if (rc != 0) {
+                        streamError = "Yerel model yüklenemedi (kod: $rc)."
+                        return@withLock
+                    }
+                    val enginePid = engineState.value.enginePid
+                    if (curSettings.useTempRootGuards && _uiState.value.tempRootStatus.rootGranted && enginePid > 1) {
+                        TempRootHelper.markEngineProcessSacrificial(enginePid)
+                    }
                 }
+
+                lastEngineSessionId = null
+                lastEngineProfileId = profile.id
+
+                engineClient.streamReply(
+                    systemPrompt = systemPrompt,
+                    userPrompt = userPrompt,
+                    temperature = profile.temperature,
+                    topP = profile.topP,
+                    repeatPenalty = profile.repeatPenalty,
+                    maxTokens = profile.maxTokens.coerceAtMost(2048),
+                    resetSessionFirst = true
+                ).collect { ev ->
+                    when (ev) {
+                        is StreamEvent.Token -> {
+                            buf.append(ev.chunk)
+                            onToken(ev.chunk)
+                        }
+                        is StreamEvent.Completed -> finalTps = ev.tokensPerSec
+                        is StreamEvent.Error -> streamError = ev.message
+                        is StreamEvent.ThermalNotice -> Unit
+                    }
+                }
+                scheduleIdleAutoUnload()
             }
-            scheduleIdleAutoUnload()
         }
 
         if (streamError != null && buf.isBlank()) {

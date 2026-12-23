@@ -13,6 +13,7 @@ import com.localgem.app.ui.components.splitThinkTags
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -628,6 +629,106 @@ class LocalGemCoreTest {
         // Within the same category group (CODE), favorite comes before newer non-favorite
         val grouped = com.localgem.app.cloud.AiProfileOrganizer.groupByPrimaryCategory(all)
         assertEquals(listOf("f1", "n1"), grouped[RouteCategory.CODE]?.map { it.id })
+    }
+
+    @Test
+    fun newCompletelyFreeApiPresets_andKeylessAuthResolution_areConfigured() {
+        val expectedIds = listOf("kilo", "llm7", "zai", "clod", "cohere", "cloudflare")
+        expectedIds.forEach { id ->
+            val preset = com.localgem.app.cloud.ApiProviderPresets.byId(id)
+            assertEquals(id, preset.id)
+            assertTrue("Preset $id must have recommended models", preset.recommendedModels.isNotEmpty())
+            assertTrue("Preset $id must have https baseUrl", preset.baseUrl.startsWith("https://"))
+        }
+
+        // Kilo and LLM7 work completely keyless with zero account
+        assertFalse(com.localgem.app.cloud.ApiProviderPresets.byId("kilo").requiresApiKey)
+        assertFalse(com.localgem.app.cloud.ApiProviderPresets.byId("llm7").requiresApiKey)
+
+        val keylessKilo = com.localgem.app.data.ApiProviderEntity(
+            id = "p_kilo", presetId = "kilo", displayName = "Kilo",
+            baseUrl = "https://api.kilo.ai/api/gateway", apiKey = "", enabled = true
+        )
+        assertTrue(keylessKilo.isReadyToUse())
+
+        // LLM7 resolves blank key to literal "unused" Bearer token
+        assertEquals("unused", com.localgem.app.cloud.CloudApiClient.resolveAuthToken("https://api.llm7.io/v1", ""))
+        assertEquals("my-key", com.localgem.app.cloud.CloudApiClient.resolveAuthToken("https://api.llm7.io/v1", "my-key"))
+        assertNull(com.localgem.app.cloud.CloudApiClient.resolveAuthToken("https://api.kilo.ai/api/gateway", ""))
+    }
+
+    @Test
+    fun gitHubRepoClient_parsesUrlsSelectsRelevantFilesAndExtractsPrEdits() {
+        assertEquals("ParongUs/LocalGem", com.localgem.app.swarm.GitHubRepoClient.parseOwnerRepo("ParongUs/LocalGem"))
+        assertEquals("ParongUs/LocalGem", com.localgem.app.swarm.GitHubRepoClient.parseOwnerRepo("https://github.com/ParongUs/LocalGem.git"))
+        assertEquals("ParongUs/LocalGem", com.localgem.app.swarm.GitHubRepoClient.parseOwnerRepo("https://github.com/ParongUs/LocalGem/tree/main"))
+        assertNull(com.localgem.app.swarm.GitHubRepoClient.parseOwnerRepo("invalid-repo-name"))
+
+        assertTrue(com.localgem.app.swarm.GitHubRepoClient.isTextCodePath("app/src/main/Main.kt"))
+        assertFalse(com.localgem.app.swarm.GitHubRepoClient.isTextCodePath("node_modules/pkg/index.js"))
+        assertFalse(com.localgem.app.swarm.GitHubRepoClient.isTextCodePath("assets/logo.png"))
+
+        val paths = listOf(
+            "README.md",
+            "app/build.gradle.kts",
+            "app/src/main/AuthManager.kt",
+            "app/src/main/Theme.kt",
+            "docs/notes.txt"
+        )
+        val selected = com.localgem.app.swarm.GitHubRepoClient.selectRelevantFiles(paths, "Fix bug in AuthManager token refresh", maxFiles = 3)
+        assertEquals("app/src/main/AuthManager.kt", selected.first())
+
+        val markdown = """
+            Here are the updated files:
+            ```file:app/src/main/AuthManager.kt
+            class AuthManager { fun ok() = true }
+            ```
+            ```file:README.md
+            # Updated
+            ```
+        """.trimIndent()
+        val edits = com.localgem.app.swarm.GitHubRepoClient.parseProposedFileEdits(markdown)
+        assertEquals(2, edits.size)
+        assertEquals("app/src/main/AuthManager.kt", edits[0].path)
+        assertTrue(edits[0].content.contains("fun ok() = true"))
+        assertEquals("README.md", edits[1].path)
+
+        val ctx = com.localgem.app.swarm.GitHubRepoClient.buildRepoContextBlock(
+            ownerRepo = "ParongUs/LocalGem",
+            branch = "main",
+            allPaths = paths,
+            fileContents = mapOf("README.md" to "# Hello"),
+            isEnglish = true
+        )
+        assertTrue(ctx.contains("ParongUs/LocalGem"))
+        assertTrue(ctx.contains("```file:"))
+    }
+
+    @Test
+    fun aiFailoverPlanner_prioritizesDistinctProvidersFavoritesAndOfflineFallback() {
+        val primary = AiProfileEntity(
+            id = "p1", catalogId = null, baseModelName = "Groq 70B", nickname = "Groq 70B",
+            emoji = "⚡", accentColorHex = 0xFF4285F4, localFilePath = "", fileSizeBytes = 0L,
+            paramBillions = 70f, quantLabel = "API", systemPrompt = "", categoriesCsv = "CODE",
+            sourceType = AiProfileEntity.SOURCE_CLOUD_API, apiProviderId = "groq", remoteModelId = "llama-70b"
+        )
+        val sameProviderBackup = primary.copy(id = "p2", nickname = "Groq 8B", remoteModelId = "llama-8b")
+        val otherProviderFav = primary.copy(
+            id = "p3", nickname = "Kilo Fav", apiProviderId = "kilo",
+            remoteModelId = "kilo-auto/free", isFavorite = true
+        )
+        val otherProviderNormal = primary.copy(
+            id = "p4", nickname = "Z.ai GLM", apiProviderId = "zai",
+            remoteModelId = "glm-4.7-flash", isFavorite = false
+        )
+        val localOffline = fakeProfile("l1", "Local Qwen", 4.0f, 2_400_000_000L, "CODE")
+
+        val chain = com.localgem.app.cloud.AiFailoverPlanner.buildFallbackChain(
+            primary = primary,
+            allUsable = listOf(primary, sameProviderBackup, localOffline, otherProviderNormal, otherProviderFav),
+            maxAttempts = 4
+        )
+        assertEquals(listOf("p1", "p3", "p4", "p2"), chain.map { it.id })
     }
 
     private fun fakeProfile(

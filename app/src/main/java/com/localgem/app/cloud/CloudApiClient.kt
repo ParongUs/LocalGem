@@ -54,14 +54,18 @@ class CloudApiClient {
             if (isRetiredGitHubModelsUrl(cleanBase)) {
                 return@withContext Result.failure(IllegalStateException(RETIRED_GITHUB_MODELS_MSG))
             }
+            if (cleanBase.contains("ACCOUNT_ID")) {
+                return@withContext Result.failure(IllegalStateException("Cloudflare Base URL içindeki ACCOUNT_ID kısmını kendi Cloudflare Hesap ID'niz ile değiştirin."))
+            }
             val url = "$cleanBase/models"
             val reqBuilder = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
-                .header("User-Agent", "LocalGem-Android/1.6")
+                .header("User-Agent", "LocalGem-Android/1.9")
                 .get()
-            if (apiKey.trim().isNotEmpty()) {
-                reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
+            val effectiveKey = resolveAuthToken(cleanBase, apiKey)
+            if (effectiveKey != null) {
+                reqBuilder.header("Authorization", "Bearer $effectiveKey")
             }
             val req = reqBuilder.build()
 
@@ -103,6 +107,11 @@ class CloudApiClient {
             close()
             return@callbackFlow
         }
+        if (cleanBase.contains("ACCOUNT_ID")) {
+            trySend(StreamEvent.Error("Cloudflare Base URL içindeki ACCOUNT_ID kısmını kendi Cloudflare Hesap ID'niz ile değiştirin."))
+            close()
+            return@callbackFlow
+        }
         val url = "$cleanBase/chat/completions"
 
         val messagesJson = JSONArray()
@@ -136,13 +145,14 @@ class CloudApiClient {
             .url(url)
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
-            .header("User-Agent", "LocalGem-Android/1.6")
+            .header("User-Agent", "LocalGem-Android/1.9")
 
-        if (provider.apiKey.trim().isNotEmpty()) {
-            reqBuilder.header("Authorization", "Bearer ${provider.apiKey.trim()}")
+        val effectiveKey = resolveAuthToken(cleanBase, provider.apiKey)
+        if (effectiveKey != null) {
+            reqBuilder.header("Authorization", "Bearer $effectiveKey")
         }
 
-        if (provider.presetId == "openrouter") {
+        if (provider.presetId == "openrouter" || provider.presetId == "kilo") {
             reqBuilder.header("HTTP-Referer", "https://github.com/ParongUs/LocalGem")
             reqBuilder.header("X-Title", "LocalGem Android")
         }
@@ -245,6 +255,16 @@ class CloudApiClient {
             val reasoning: String? = null,
             val errorMessage: String? = null
         )
+
+        /**
+         * Resolves effective Bearer token. LLM7.io accepts literal "unused" for anonymous keyless calls.
+         */
+        fun resolveAuthToken(baseUrl: String, rawKey: String): String? {
+            val trimmed = rawKey.trim()
+            if (trimmed.isNotEmpty()) return trimmed
+            val lower = baseUrl.lowercase()
+            return if ("llm7.io" in lower) "unused" else null
+        }
 
         /**
          * Pure parser for OpenAI / Gemini / Groq / OpenRouter / Pollinations / Venice / ArliAI /models responses.

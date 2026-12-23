@@ -27,7 +27,11 @@ data class AppSettings(
     val autoRouterEnabled: Boolean = true,
     val darkTheme: Boolean = true,
     val webAccessMode: WebAccessMode = WebAccessMode.AUTO,
-    val appLanguage: AppLanguage = AppLanguage.SYSTEM
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    val githubToken: String = "",
+    val githubUsername: String = "",
+    val githubRepo: String = "",
+    val githubBranch: String = ""
 ) {
     fun toSafetyPolicy(): DeviceGuard.SafetyPolicy = DeviceGuard.SafetyPolicy(
         systemReserveMb = systemReserveMb,
@@ -62,6 +66,10 @@ class SettingsStore(private val context: Context) {
         val DARK_THEME = booleanPreferencesKey("dark_theme")
         val WEB_ACCESS_MODE = stringPreferencesKey("web_access_mode")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val GITHUB_TOKEN = stringPreferencesKey("github_token")
+        val GITHUB_USERNAME = stringPreferencesKey("github_username")
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
+        val GITHUB_BRANCH = stringPreferencesKey("github_branch")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -79,7 +87,11 @@ class SettingsStore(private val context: Context) {
             autoRouterEnabled = p[Keys.AUTO_ROUTER_ENABLED] ?: true,
             darkTheme = p[Keys.DARK_THEME] ?: true,
             webAccessMode = webMode,
-            appLanguage = lang
+            appLanguage = lang,
+            githubToken = p[Keys.GITHUB_TOKEN].orEmpty(),
+            githubUsername = p[Keys.GITHUB_USERNAME].orEmpty(),
+            githubRepo = p[Keys.GITHUB_REPO].orEmpty(),
+            githubBranch = p[Keys.GITHUB_BRANCH].orEmpty()
         )
     }
 
@@ -121,5 +133,19 @@ class SettingsStore(private val context: Context) {
 
     suspend fun updateAppLanguage(language: AppLanguage) {
         context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
+    }
+
+    suspend fun updateGitHubCredentials(token: String, username: String) {
+        context.dataStore.edit {
+            it[Keys.GITHUB_TOKEN] = token.trim()
+            it[Keys.GITHUB_USERNAME] = username.trim()
+        }
+    }
+
+    suspend fun updateGitHubRepo(repo: String, branch: String) {
+        context.dataStore.edit {
+            it[Keys.GITHUB_REPO] = repo.trim()
+            it[Keys.GITHUB_BRANCH] = branch.trim()
+        }
     }
 }

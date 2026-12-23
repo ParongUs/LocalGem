@@ -43,6 +43,43 @@ object ApiProviderPresets {
 
     val presets: List<ApiProviderPreset> = listOf(
         ApiProviderPreset(
+            id = "kilo",
+            name = "Kilo AI Gateway (Anahtarsız · Ücretsiz)",
+            emoji = "🚀",
+            baseUrl = "https://api.kilo.ai/api/gateway",
+            freeKeyUrl = "https://kilo.ai/gateway",
+            badgeTr = "Tamamen Ücretsiz · Anahtar & Kart Yok · 200 İstek/Saat",
+            descriptionTr = "Hesap açmadan veya API anahtarı girmeden doğrudan çalışır! kilo-auto/free ve openrouter/free üzerinden 200K–256K bağlamlı ücretsiz kodlama ve sohbet havuzu.",
+            badgeEn = "100% Free · No Key & No Card · 200 Req/Hr",
+            descriptionEn = "Works immediately with zero signup and no API key! Access 200K–256K context free coding & chat pools via kilo-auto/free and openrouter/free.",
+            keyHint = "Opsiyonel (boş bırakılabilir)",
+            requiresApiKey = false,
+            supportsFreeFilter = true,
+            recommendedModels = listOf(
+                PresetCloudModel("kilo-auto/free", "Kilo Auto Free", "🚀", listOf(RouteCategory.CODE, RouteCategory.REASONING, RouteCategory.GENERAL), isReasoning = true),
+                PresetCloudModel("openrouter/free", "Kilo OR Free", "🌐", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.RESEARCH))
+            )
+        ),
+        ApiProviderPreset(
+            id = "llm7",
+            name = "LLM7.io (Anahtarsız · Hesap Yok)",
+            emoji = "🆓",
+            baseUrl = "https://api.llm7.io/v1",
+            freeKeyUrl = "https://token.llm7.io/",
+            badgeTr = "Tamamen Ücretsiz · Hesap & Anahtar Yok · 30 RPM",
+            descriptionTr = "Hiç kayıt veya API anahtarı gerektirmeden anında çalışır (isteğe bağlı ücretsiz token ile 120 RPM). Hızlı sohbet, kodlama ve genel görevler için açık topluluk ağ geçidi.",
+            badgeEn = "100% Free · No Account & No Key · 30 RPM",
+            descriptionEn = "Works out of the box with zero registration or API key (optional free token boosts to 120 RPM). Open community gateway for chat & coding.",
+            keyHint = "Opsiyonel (boş bırakılabilir)",
+            requiresApiKey = false,
+            recommendedModels = listOf(
+                PresetCloudModel("default", "LLM7 Default", "🆓", listOf(RouteCategory.GENERAL, RouteCategory.CODE)),
+                PresetCloudModel("fast", "LLM7 Fast", "⚡", listOf(RouteCategory.FAST, RouteCategory.GENERAL)),
+                PresetCloudModel("pro", "LLM7 Pro", "🧠", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true),
+                PresetCloudModel("mistral-small-2503", "LLM7 Mistral Small", "🌪️", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE))
+            )
+        ),
+        ApiProviderPreset(
             id = "pollinations",
             name = "Pollinations AI (Ücretsiz · Anahtarsız)",
             emoji = "🌸",
@@ -122,9 +159,9 @@ object ApiProviderPresets {
             emoji = "💎",
             baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
             freeKeyUrl = "https://aistudio.google.com/apikey",
-            badgeTr = "Ücretsiz Katman · Kodlama & Uzun Bağlam",
+            badgeTr = "Ücretsiz Katman · Kartsız · Kodlama & Uzun Bağlam",
             descriptionTr = "Google AI Studio ücretsiz API anahtarı ile Gemini 2.5 Flash / Pro modellerini telefondan doğrudan çalıştırın.",
-            badgeEn = "Free Tier · Coding & Long Context",
+            badgeEn = "Free Tier · No Card · Coding & Long Context",
             descriptionEn = "Run Gemini 2.5 Flash & Pro directly from your phone with a free Google AI Studio API key.",
             keyHint = "AIzaSy...",
             recommendedModels = listOf(
@@ -139,9 +176,9 @@ object ApiProviderPresets {
             emoji = "⚡",
             baseUrl = "https://api.groq.com/openai/v1",
             freeKeyUrl = "https://console.groq.com/keys",
-            badgeTr = "Ücretsiz · Saniyede 300+ Token",
+            badgeTr = "Ücretsiz · Kartsız · Saniyede 300+ Token",
             descriptionTr = "LPU hızlandırmasıyla dünyanın en hızlı ücretsiz API'si. Llama 3.3 70B, Qwen3 32B ve Kimi K2 destekli.",
-            badgeEn = "Free · 300+ Tokens/sec LPU Speed",
+            badgeEn = "Free · No Card · 300+ Tokens/sec LPU Speed",
             descriptionEn = "Blazing-fast free LPU inference supporting Llama 3.3 70B, Qwen3 32B, and fast 8B models.",
             keyHint = "gsk_...",
             recommendedModels = listOf(
@@ -156,18 +193,86 @@ object ApiProviderPresets {
             emoji = "🌐",
             baseUrl = "https://openrouter.ai/api/v1",
             freeKeyUrl = "https://openrouter.ai/keys",
-            badgeTr = "Ücretsiz :free Modeller · DeepSeek, Qwen & Dolphin",
+            badgeTr = "Ücretsiz :free Modeller · Gemma 4, DeepSeek & Qwen",
             descriptionTr = "Tek anahtarla onlarca ücretsiz (:free) kodlama, sohbet ve açık ağırlık modeline erişin. Canlı model listesinde ':free' filtresi ve tek tıkla toplu ekleme içerir.",
-            badgeEn = "Free :free Models · DeepSeek, Qwen & Dolphin",
+            badgeEn = "Free :free Models · Gemma 4, DeepSeek & Qwen",
             descriptionEn = "Access dozens of free (:free) coding, reasoning, and open-weight models with a single key, ':free' filter, and 1-tap bulk import.",
             keyHint = "sk-or-v1-...",
             supportsFreeFilter = true,
             recommendedModels = listOf(
+                PresetCloudModel("openrouter/free", "OR Auto Free", "🌐", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.FAST)),
+                PresetCloudModel("google/gemma-4-31b-it:free", "OR Gemma 4 31B", "✨", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.CREATIVE)),
                 PresetCloudModel("qwen/qwen3-coder:free", "OR Qwen Coder", "💻", listOf(RouteCategory.CODE)),
                 PresetCloudModel("deepseek/deepseek-r1:free", "OR DeepSeek R1", "🔮", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true),
-                PresetCloudModel("meta-llama/llama-3.3-70b-instruct:free", "OR Llama 70B", "🦙", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
-                PresetCloudModel("mistralai/mistral-small-3.2-24b-instruct:free", "OR Mistral 24B", "🌪️", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE)),
-                PresetCloudModel("google/gemma-3-27b-it:free", "OR Gemma 27B", "✨", listOf(RouteCategory.CREATIVE, RouteCategory.GENERAL))
+                PresetCloudModel("meta-llama/llama-3.3-70b-instruct:free", "OR Llama 70B", "🦙", listOf(RouteCategory.GENERAL, RouteCategory.CREATIVE))
+            )
+        ),
+        ApiProviderPreset(
+            id = "zai",
+            name = "Z.ai / Zhipu GLM (Ücretsiz Flash)",
+            emoji = "⚡",
+            baseUrl = "https://api.z.ai/api/paas/v4",
+            freeKeyUrl = "https://z.ai/manage-apikey/apikey-list",
+            badgeTr = "Kalıcı $0 Ücretsiz · Kartsız · 128K Bağlam & Kodlama",
+            descriptionTr = "GLM-4.7-Flash, GLM-4.5-Flash ve GLM-4.6V-Flash modelleri kalıcı olarak %100 ücretsiz ($0)! 128K bağlam, akıl yürütme ve Swarm kodlama görevleri için birebir.",
+            badgeEn = "Permanent $0 Free · No Card · 128K Context & Coding",
+            descriptionEn = "GLM-4.7-Flash, GLM-4.5-Flash, and GLM-4.6V-Flash are permanently $0 free! Great 128K context for reasoning, agents, and Swarm coding.",
+            keyHint = "Z.ai API Key",
+            recommendedModels = listOf(
+                PresetCloudModel("glm-4.7-flash", "Z.ai GLM 4.7 Flash", "⚡", listOf(RouteCategory.CODE, RouteCategory.REASONING, RouteCategory.GENERAL), isReasoning = true),
+                PresetCloudModel("glm-4.5-flash", "Z.ai GLM 4.5 Flash", "💻", listOf(RouteCategory.CODE, RouteCategory.REASONING, RouteCategory.FAST), isReasoning = true),
+                PresetCloudModel("glm-4.6v-flash", "Z.ai GLM 4.6V Flash", "✨", listOf(RouteCategory.GENERAL, RouteCategory.RESEARCH))
+            )
+        ),
+        ApiProviderPreset(
+            id = "clod",
+            name = "CLōD AI (Ücretsiz · 200K Token/Gün)",
+            emoji = "☁️",
+            baseUrl = "https://api.clod.io/v1",
+            freeKeyUrl = "https://app.clod.io/",
+            badgeTr = "Kartsız Ücretsiz · 50 İstek & 200K Token/Gün",
+            descriptionTr = "Kredi kartı gerektirmeyen ücretsiz katman: günde 50 istek ve 200.000 token ücretsiz. Gemma 4 31B, Qwen 3.5 ve Trinity Mini modelleri doğrudan hazır.",
+            badgeEn = "No-Card Free Tier · 50 Req & 200K Tokens/Day",
+            descriptionEn = "Zero credit card required: 50 free requests and 200K tokens daily across Gemma 4 31B, Qwen 3.5, and Trinity Mini.",
+            keyHint = "CLōD API Key",
+            recommendedModels = listOf(
+                PresetCloudModel("clod/gemma-4-31b-it", "CLōD Gemma 4 31B", "☁️", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.RESEARCH)),
+                PresetCloudModel("clod/qwen3p5-9b", "CLōD Qwen 3.5 9B", "💻", listOf(RouteCategory.CODE, RouteCategory.FAST)),
+                PresetCloudModel("clod/trinity-mini", "CLōD Trinity Mini", "⚡", listOf(RouteCategory.FAST, RouteCategory.GENERAL))
+            )
+        ),
+        ApiProviderPreset(
+            id = "cohere",
+            name = "Cohere (Ücretsiz Trial · Command A)",
+            emoji = "🌿",
+            baseUrl = "https://api.cohere.ai/compatibility/v1",
+            freeKeyUrl = "https://dashboard.cohere.com/api-keys",
+            badgeTr = "Kartsız Ücretsiz Trial · 20 RPM · 1.000 Çağrı/Ay",
+            descriptionTr = "Cohere ücretsiz Trial anahtarıyla güçlü Command A ve Command A Reasoning modellerini OpenAI uyumlu uç noktadan kartsız kullanın (araştırma & Türkçe'de çok güçlü).",
+            badgeEn = "No-Card Free Trial · 20 RPM · 1,000 Calls/Mo",
+            descriptionEn = "Use Cohere's flagship Command A & Command A Reasoning models free via the OpenAI compatibility endpoint with a no-card Trial key.",
+            keyHint = "Cohere Trial Key",
+            recommendedModels = listOf(
+                PresetCloudModel("command-a-03-2025", "Cohere Command A", "🌿", listOf(RouteCategory.RESEARCH, RouteCategory.CODE, RouteCategory.GENERAL)),
+                PresetCloudModel("command-a-reasoning-08-2025", "Cohere Reasoning", "🧠", listOf(RouteCategory.REASONING, RouteCategory.CODE, RouteCategory.RESEARCH), isReasoning = true),
+                PresetCloudModel("command-r-plus-08-2024", "Cohere Command R+", "📚", listOf(RouteCategory.RESEARCH, RouteCategory.GENERAL))
+            )
+        ),
+        ApiProviderPreset(
+            id = "cloudflare",
+            name = "Cloudflare Workers AI (10K Neuron/Gün)",
+            emoji = "🟠",
+            baseUrl = "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
+            freeKeyUrl = "https://dash.cloudflare.com/?to=/:account/ai/workers-ai",
+            badgeTr = "Kalıcı Ücretsiz · Günde 10.000 Neuron · Kartsız",
+            descriptionTr = "Her Cloudflare hesabında günde 10.000 ücretsiz Neuron! Base URL içindeki ACCOUNT_ID kısmına kendi Cloudflare Hesap ID'nizi yazıp Workers AI tokenınızı yapıştırın.",
+            badgeEn = "Permanent Free · 10,000 Neurons/Day · No Card",
+            descriptionEn = "Every Cloudflare account includes 10,000 free Neurons daily! Replace ACCOUNT_ID in Base URL with your Cloudflare Account ID and paste your Workers AI token.",
+            keyHint = "Cloudflare Workers AI Token",
+            recommendedModels = listOf(
+                PresetCloudModel("@cf/meta/llama-3.3-70b-instruct-fp8-fast", "CF Llama 3.3 70B", "🟠", listOf(RouteCategory.GENERAL, RouteCategory.CODE, RouteCategory.CREATIVE)),
+                PresetCloudModel("@cf/qwen/qwen2.5-coder-32b-instruct", "CF Qwen Coder 32B", "💻", listOf(RouteCategory.CODE)),
+                PresetCloudModel("@cf/deepseek-ai/deepseek-r1-distill-qwen-32b", "CF DeepSeek R1", "🧠", listOf(RouteCategory.REASONING, RouteCategory.CODE), isReasoning = true)
             )
         ),
         ApiProviderPreset(
@@ -494,6 +599,36 @@ object AiProfileOrganizer {
             }
         }
         return ordered
+    }
+}
+
+/**
+ * Builds an ordered automatic failover chain when an AI model fails to respond
+ * (rate limit, timeout, provider outage, empty output, or local RAM limit).
+ */
+object AiFailoverPlanner {
+    fun buildFallbackChain(
+        primary: AiProfileEntity,
+        allUsable: List<AiProfileEntity>,
+        maxAttempts: Int = 4
+    ): List<AiProfileEntity> {
+        val others = allUsable.filter { it.id != primary.id }
+        val primaryCats = primary.categories()
+        val rankedOthers = others.sortedWith(
+            compareByDescending<AiProfileEntity> { candidate ->
+                var score = 0
+                // Prefer a different cloud provider first so a 429/outage on one API fails over cleanly
+                if (candidate.isCloudApi() && candidate.apiProviderId != primary.apiProviderId) score += 45
+                // Prioritize user's favorite models
+                if (candidate.isFavorite) score += 30
+                // Prefer zero-RAM cloud APIs before loading heavy local GGUF models
+                if (candidate.isCloudApi()) score += 20
+                // Prefer matching specialty categories
+                score += candidate.categories().count { it in primaryCats } * 12
+                score
+            }.thenByDescending { it.createdAt }
+        )
+        return (listOf(primary) + rankedOthers).take(maxAttempts.coerceAtLeast(1))
     }
 }
 

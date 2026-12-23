@@ -157,7 +157,15 @@ class MainActivity : ComponentActivity() {
                                 onRunSwarm = viewModel::runSwarmTask,
                                 onStopSwarm = viewModel::stopSwarm,
                                 onClearBoard = viewModel::clearSwarmBoard,
-                                onExportToChat = viewModel::exportSwarmToChat
+                                onExportToChat = viewModel::exportSwarmToChat,
+                                onConnectGitHubToken = viewModel::connectGitHubToken,
+                                onRefreshGitHubRepos = viewModel::refreshGitHubRepos,
+                                onDisconnectGitHub = viewModel::disconnectGitHub,
+                                onAttachGitHubRepo = viewModel::attachGitHubRepo,
+                                onDetachGitHubRepo = viewModel::detachGitHubRepo,
+                                onToggleGitHubFile = viewModel::toggleGitHubFileSelection,
+                                onClearGitHubFiles = viewModel::clearGitHubFileSelection,
+                                onPushSwarmPr = viewModel::pushSwarmEditsToGitHubPr
                             )
 
                             AppScreen.MODEL_HUB -> ModelHubScreen(
