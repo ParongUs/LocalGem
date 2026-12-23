@@ -57,6 +57,7 @@ enum class DreamBackend(val labelTr: String) {
 data class DreamUiState(
     val selectedBackend: DreamBackend = DreamBackend.CLOUD_FLUX,
     val localSdModels: List<File> = emptyList(),
+    val localNpuPacks: List<File> = emptyList(),
     val selectedLocalModelPath: String? = null,
     val isGenerating: Boolean = false,
     val currentStep: Int = 0,
@@ -1139,6 +1140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshDreamAssets() {
         viewModelScope.launch(Dispatchers.IO) {
             val sdFiles = cloudImageClient.listLocalSdModels()
+            val npuFiles = cloudImageClient.listLocalNpuModels()
             val images = cloudImageClient.listSavedImages()
             _dreamState.update { cur ->
                 val chosenPath = cur.selectedLocalModelPath?.takeIf { File(it).exists() }
@@ -1150,6 +1152,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 cur.copy(
                     localSdModels = sdFiles,
+                    localNpuPacks = npuFiles,
                     selectedLocalModelPath = chosenPath,
                     selectedBackend = autoBackend,
                     savedImages = images,
@@ -1174,6 +1177,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteSdModelFile(file: File) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val name = file.name
+            runCatching { file.delete() }
+            refreshDreamAssets()
+            _uiState.update {
+                it.copy(bannerMessageTr = "$name cihazdan kaldırıldı.")
+            }
+        }
+    }
+
     fun importLocalSdModel(uri: Uri, displayFileName: String) {
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(bannerMessageTr = "SD görsel modeli içe aktarılıyor...") }
@@ -1184,10 +1198,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     dest.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
                 }
                 refreshDreamAssets()
-                _dreamState.update {
-                    it.copy(selectedLocalModelPath = dest.absolutePath, selectedBackend = DreamBackend.LOCAL_SD)
+                val isNpuArchive = safeName.endsWith(".zip", ignoreCase = true) || safeName.endsWith(".bin", ignoreCase = true)
+                if (!isNpuArchive) {
+                    _dreamState.update {
+                        it.copy(selectedLocalModelPath = dest.absolutePath, selectedBackend = DreamBackend.LOCAL_SD)
+                    }
                 }
-                _uiState.update { it.copy(bannerMessageTr = "${dest.name} eklendi ve yerel çizime hazır!") }
+                _uiState.update {
+                    it.copy(
+                        bannerMessageTr = if (isNpuArchive) {
+                            "${dest.name} NPU paketi olarak içe aktarıldı!"
+                        } else {
+                            "${dest.name} eklendi ve yerel çizime hazır!"
+                        }
+                    )
+                }
             } catch (t: Throwable) {
                 _uiState.update { it.copy(bannerMessageTr = "SD modeli aktarılamadı: ${t.message}") }
             }

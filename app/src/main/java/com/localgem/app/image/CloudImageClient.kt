@@ -61,6 +61,15 @@ class CloudImageClient(private val context: Context) {
             ?: emptyList()
     }
 
+    fun listLocalNpuModels(): List<File> {
+        return sdModelsDir()
+            .listFiles { f ->
+                f.isFile && (f.name.endsWith(".zip", true) || f.name.endsWith(".bin", true))
+            }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
+    }
+
     /**
      * Generates an image via free keyless Pollinations AI endpoint (FLUX or Turbo).
      */

@@ -454,16 +454,19 @@ private fun GeminiTopBar(
 
         // Centered Gemini Model / Lakap Selector Pill
         Box(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
                 modifier = Modifier
+                    .widthIn(max = 215.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(MaterialTheme.colorScheme.surface)
                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
                     .clickable { onOpenModelPicker() }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (pinnedProfile == null) {
@@ -473,7 +476,10 @@ private fun GeminiTopBar(
                         text = s.autoAi,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 } else {
                     Text(text = pinnedProfile.emoji, fontSize = 15.sp)
@@ -484,7 +490,8 @@ private fun GeminiTopBar(
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
                 Spacer(Modifier.width(4.dp))
@@ -718,6 +725,7 @@ private fun AssistantMessageView(
     ) {
         // Header: Gemini Sparkle + AI Nickname (Lakap) + Auto-Router Reason Chip
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -726,11 +734,15 @@ private fun AssistantMessageView(
                 text = "$emoji $nickname",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             if (!routingBadge.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
+                        .widthIn(max = 170.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surface)
                         .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
@@ -936,112 +948,123 @@ private fun GeminiComposerBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Auto / Nicknamed AI quick pill
+                // Left action group takes remaining width while Send/Stop stays locked on the right
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { onToggleModelSheet() }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (isAutoRouter) {
+                    // Auto / Nicknamed AI quick pill (safely ellipsizes long names without pushing buttons!)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .widthIn(max = 148.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { onToggleModelSheet() }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isAutoRouter) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = GeminiColors.SparkleBlue,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(
+                            text = activeLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+
+                    // Live Internet Access Toggle Pill (Auto / On / Off)
+                    val webTint by animateColorAsState(
+                        targetValue = when (webAccessMode) {
+                            WebAccessMode.ALWAYS -> GeminiColors.SafeGreen
+                            WebAccessMode.AUTO -> GeminiColors.SparkleBlue
+                            WebAccessMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(220),
+                        label = "web_tint"
+                    )
+                    val webBg by animateColorAsState(
+                        targetValue = when (webAccessMode) {
+                            WebAccessMode.ALWAYS -> GeminiColors.SafeGreen.copy(alpha = 0.16f)
+                            WebAccessMode.AUTO -> GeminiColors.SparkleBlue.copy(alpha = 0.16f)
+                            WebAccessMode.OFF -> MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        animationSpec = tween(220),
+                        label = "web_bg"
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(webBg)
+                            .border(1.dp, webTint.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                            .clickable { onCycleWebMode() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = GeminiColors.SparkleBlue,
+                            imageVector = Icons.Rounded.Language,
+                            contentDescription = if (s.isEnglish) "Web access" else "İnternet erişimi",
+                            tint = webTint,
                             modifier = Modifier.size(14.dp)
                         )
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = webAccessMode.localizedShort(s),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = webTint,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
-                    Text(
-                        text = activeLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
-                // Live Internet Access Toggle Pill (Auto / On / Off)
-                val webTint by animateColorAsState(
-                    targetValue = when (webAccessMode) {
-                        WebAccessMode.ALWAYS -> GeminiColors.SafeGreen
-                        WebAccessMode.AUTO -> GeminiColors.SparkleBlue
-                        WebAccessMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    animationSpec = tween(220),
-                    label = "web_tint"
-                )
-                val webBg by animateColorAsState(
-                    targetValue = when (webAccessMode) {
-                        WebAccessMode.ALWAYS -> GeminiColors.SafeGreen.copy(alpha = 0.16f)
-                        WebAccessMode.AUTO -> GeminiColors.SparkleBlue.copy(alpha = 0.16f)
-                        WebAccessMode.OFF -> MaterialTheme.colorScheme.surfaceVariant
-                    },
-                    animationSpec = tween(220),
-                    label = "web_bg"
-                )
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(webBg)
-                        .border(1.dp, webTint.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                        .clickable { onCycleWebMode() }
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Language,
-                        contentDescription = if (s.isEnglish) "Web access" else "İnternet erişimi",
-                        tint = webTint,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = webAccessMode.localizedShort(s),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = webTint
-                    )
-                }
+                    // Dream Studio ✨ quick button
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(GeminiColors.SparklePurple.copy(alpha = 0.16f))
+                            .border(1.dp, GeminiColors.SparklePurple.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                            .clickable { onOpenDream() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = s.dreamStudioNav,
+                            tint = GeminiColors.SparklePurple,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
 
-                // Dream Studio ✨ quick button
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(GeminiColors.SparklePurple.copy(alpha = 0.16f))
-                        .border(1.dp, GeminiColors.SparklePurple.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                        .clickable { onOpenDream() }
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = s.dreamStudioNav,
-                        tint = GeminiColors.SparklePurple,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    // AI Swarm 🐝 quick button
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(GeminiColors.SparkleBlue.copy(alpha = 0.16f))
+                            .border(1.dp, GeminiColors.SparkleBlue.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                            .clickable { onOpenSwarm() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Groups,
+                            contentDescription = if (s.isEnglish) "AI Swarm" else "AI Swarm Takımı",
+                            tint = GeminiColors.SparkleBlue,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
-
-                // AI Swarm 🐝 quick button
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(GeminiColors.SparkleBlue.copy(alpha = 0.16f))
-                        .border(1.dp, GeminiColors.SparkleBlue.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                        .clickable { onOpenSwarm() }
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Groups,
-                        contentDescription = if (s.isEnglish) "AI Swarm" else "AI Swarm Takımı",
-                        tint = GeminiColors.SparkleBlue,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-
-                Spacer(Modifier.weight(1f))
 
                 if (isGenerating) {
                     IconButton(

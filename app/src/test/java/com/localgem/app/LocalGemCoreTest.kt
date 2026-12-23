@@ -548,6 +548,56 @@ class LocalGemCoreTest {
         assertEquals(LoadSafetyVerdict.SAFE, check.verdict)
     }
 
+    @Test
+    fun npuHardwareDetector_andNpuCatalog_classifyChipsAndBuildVerifiedQnnUrls() {
+        val sd8Gen2 = com.localgem.app.image.NpuHardwareDetector.classifyHardware(
+            socManufacturer = "Qualcomm",
+            socModel = "SM8550",
+            hardware = "qcom",
+            board = "kalama"
+        )
+        assertTrue(sd8Gen2.isQualcommSnapdragon)
+        assertEquals(com.localgem.app.image.QnnChipTier.GEN2_PLUS, sd8Gen2.recommendedTier)
+
+        val sd8Gen1 = com.localgem.app.image.NpuHardwareDetector.classifyHardware(
+            socManufacturer = "Qualcomm",
+            socModel = "SM8450",
+            hardware = "qcom",
+            board = "taro"
+        )
+        assertTrue(sd8Gen1.isQualcommSnapdragon)
+        assertEquals(com.localgem.app.image.QnnChipTier.GEN1, sd8Gen1.recommendedTier)
+
+        val dimensity = com.localgem.app.image.NpuHardwareDetector.classifyHardware(
+            socManufacturer = "MediaTek",
+            socModel = "MT6989",
+            hardware = "mt6989",
+            board = "mt6989"
+        )
+        assertFalse(dimensity.isQualcommSnapdragon)
+
+        // Verify CPU GGUF catalog includes DreamShaper 7 LCM and DreamShaper XL v2 Turbo
+        val cpuIds = com.localgem.app.image.ImageModelCatalog.models.map { it.id }
+        assertTrue("dreamshaper7_lcm_q4" in cpuIds)
+        assertTrue("dreamshaper_xl_v2_turbo_q4" in cpuIds)
+
+        // Verify NPU QNN catalog builds valid Local Dream xororz/sd-qnn URLs per chip tier
+        val gen2NpuModels = com.localgem.app.image.ImageModelCatalog.npuModelsForTier(
+            com.localgem.app.image.QnnChipTier.GEN2_PLUS
+        )
+        assertEquals(8, gen2NpuModels.size)
+        gen2NpuModels.forEach { m ->
+            assertEquals(com.localgem.app.image.ImageAccelerator.NPU_QNN, m.accelerator)
+            assertTrue(m.downloadUrl.startsWith("https://huggingface.co/xororz/sd-qnn/resolve/main/"))
+            assertTrue(m.downloadUrl.endsWith("8gen2.zip?download=true"))
+            assertEquals(m.id, com.localgem.app.image.ImageModelCatalog.findById(m.id)?.id)
+        }
+        assertEquals(
+            "dreamshaper7_lcm_q4",
+            com.localgem.app.image.ImageModelCatalog.findById("dreamshaper7_lcm_q4")?.id
+        )
+    }
+
     private fun fakeProfile(
         id: String,
         nickname: String,

@@ -125,7 +125,7 @@ class ModelDownloadService : Service() {
 
             ACTION_START_SD_CATALOG -> {
                 val sdId = intent.getStringExtra(EXTRA_CATALOG_ID)
-                val sdModel = com.localgem.app.image.ImageModelCatalog.models.find { it.id == sdId }
+                val sdModel = com.localgem.app.image.ImageModelCatalog.findById(sdId)
                 if (sdModel != null) {
                     startForegroundSafely(buildProgressNotification("Görsel modeli indiriliyor: ${sdModel.emoji} ${sdModel.displayName}", 0, indeterminate = true))
                     launchSdCatalogDownload(sdModel)

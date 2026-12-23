@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -122,6 +123,7 @@ fun DreamStudioScreen(
     ) -> Unit,
     onCancelGeneration: () -> Unit,
     onDownloadSdModel: (ImageCatalogModel) -> Unit,
+    onDeleteSdModel: (File) -> Unit,
     onPauseDownload: (String) -> Unit,
     onImportLocalSdModel: (Uri, String) -> Unit,
     onSaveToGallery: (File) -> Unit,
@@ -430,7 +432,14 @@ fun DreamStudioScreen(
                                                     sampler = match.defaultSampler
                                                 }
                                             },
-                                            label = { Text(file.nameWithoutExtension.take(24), maxLines = 1) }
+                                            label = {
+                                                Text(
+                                                    text = file.nameWithoutExtension,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.widthIn(max = 200.dp)
+                                                )
+                                            }
                                         )
                                     }
                                 }
@@ -614,34 +623,143 @@ fun DreamStudioScreen(
                 }
             }
 
-            // --- TAB 2: LOCAL OFFLINE STABLE DIFFUSION MODEL CATALOG ---
+            // --- TAB 2: LOCAL OFFLINE STABLE DIFFUSION MODEL CATALOG (CPU + NPU) ---
             2 -> {
+                val npuInfo = remember { com.localgem.app.image.NpuHardwareDetector.detectCurrentDevice() }
+                var modelSubTab by remember { mutableIntStateOf(0) } // 0 = CPU (GGUF), 1 = NPU (QNN)
+                var selectedNpuTier by remember { mutableStateOf(npuInfo.recommendedTier) }
+                val activeCatalog = remember(modelSubTab, selectedNpuTier) {
+                    if (modelSubTab == 0) ImageModelCatalog.models
+                    else ImageModelCatalog.npuModelsForTier(selectedNpuTier)
+                }
+
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item {
-                        OutlinedButton(
-                            onClick = { sdFilePicker.launch(arrayOf("*/*")) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(s.importSdModelBtn)
+                    // Local Dream-style CPU / NPU switcher
+                    item(key = "sd_cpu_npu_switch") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = modelSubTab == 0,
+                                    onClick = { modelSubTab = 0 },
+                                    modifier = Modifier.weight(1f),
+                                    label = {
+                                        Text(
+                                            text = if (s.isEnglish) "💻 CPU Models (${ImageModelCatalog.models.size})" else "💻 CPU Modelleri (${ImageModelCatalog.models.size})",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                )
+                                FilterChip(
+                                    selected = modelSubTab == 1,
+                                    onClick = { modelSubTab = 1 },
+                                    modifier = Modifier.weight(1f),
+                                    label = {
+                                        Text(
+                                            text = if (s.isEnglish) "⚡ NPU Models (8)" else "⚡ NPU Modelleri (8)",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                )
+                            }
+
+                            if (modelSubTab == 1) {
+                                // Live NPU SoC Detection & QNN Chip Tier Selector
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            if (npuInfo.isQualcommSnapdragon) GeminiColors.SparklePurple.copy(alpha = 0.14f)
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (npuInfo.isQualcommSnapdragon) GeminiColors.SparklePurple.copy(alpha = 0.55f)
+                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                            RoundedCornerShape(16.dp)
+                                        )
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (s.isEnglish) "⚡ NPU Hardware Detection (Qualcomm QNN)" else "⚡ NPU Donanım Algılama (Qualcomm QNN)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = npuInfo.status(s.isEnglish),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        com.localgem.app.image.QnnChipTier.entries.forEach { tier ->
+                                            FilterChip(
+                                                selected = selectedNpuTier == tier,
+                                                onClick = { selectedNpuTier = tier },
+                                                label = {
+                                                    Text(
+                                                        text = tier.label(s.isEnglish),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (s.isEnglish) {
+                                            "Note: QNN .zip packages match Local Dream's Hexagon NPU format (xororz/sd-qnn). LocalGem's built-in open-source engine (sd.cpp) cannot bundle Qualcomm's proprietary QNN HTP binary, so downloaded QNN packs are stored for NPU runtimes/Local Dream; for instant rendering directly inside LocalGem on any phone, use the 4–6 step LCM/Turbo models in the CPU tab."
+                                        } else {
+                                            "Not: QNN .zip paketleri Local Dream'in Hexagon NPU formatıyla (xororz/sd-qnn) birebir uyumludur. Yerleşik açık kaynak sd.cpp motoru Qualcomm'un kapalı lisanslı QNN HTP ikilisini içeremediğinden indirilen NPU paketleri cihazda hazır tutulur; doğrudan LocalGem içinde hızlı çizim için CPU sekmesindeki 4–6 adımlı DreamShaper LCM / Turbo modellerini kullanabilirsiniz."
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { sdFilePicker.launch(arrayOf("*/*")) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(s.importSdModelBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
 
-                    items(ImageModelCatalog.models, key = { it.id }) { sdModel ->
-                        val installed = dreamState.localSdModels.any { it.name == sdModel.fileName }
+                    items(activeCatalog, key = { it.id }) { sdModel ->
+                        val installedFile = if (sdModel.accelerator == com.localgem.app.image.ImageAccelerator.NPU_QNN) {
+                            dreamState.localNpuPacks.find { it.name == sdModel.fileName }
+                        } else {
+                            dreamState.localSdModels.find { it.name == sdModel.fileName }
+                        }
                         val task = downloads[sdModel.id]
                         SdCatalogCard(
                             model = sdModel,
-                            isInstalled = installed,
+                            installedFile = installedFile,
                             downloadState = task,
                             onDownload = { onDownloadSdModel(sdModel) },
-                            onPause = { onPauseDownload(sdModel.id) }
+                            onPause = { onPauseDownload(sdModel.id) },
+                            onDelete = { file -> onDeleteSdModel(file) }
                         )
                     }
                 }
@@ -681,7 +799,7 @@ fun DreamStudioScreen(
                 }) {
                     Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(s.saveToGalleryBtn)
+                    Text(s.saveToGalleryBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             },
             dismissButton = {
@@ -702,40 +820,73 @@ fun DreamStudioScreen(
 @Composable
 private fun SdCatalogCard(
     model: ImageCatalogModel,
-    isInstalled: Boolean,
+    installedFile: File?,
     downloadState: DownloadTaskState?,
     onDownload: () -> Unit,
-    onPause: () -> Unit
+    onPause: () -> Unit,
+    onDelete: (File) -> Unit
 ) {
     val s = LocalStrings.current
+    val isNpu = model.accelerator == com.localgem.app.image.ImageAccelerator.NPU_QNN
+    val accentColor = if (isNpu) GeminiColors.SparklePurple else GeminiColors.SparkleBlue
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(text = model.emoji, fontSize = 26.sp)
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = model.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = model.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(accentColor.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = model.accelerator.badge(s.isEnglish),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = accentColor,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
                 val stepUnit = if (s.isEnglish) "steps" else "adım"
                 Text(
                     text = "${model.quantLabel} · ${model.sizeGbFormatted()} · ${model.defaultSteps} $stepUnit · CFG ${model.defaultCfg}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
         Text(
-            text = model.summaryTr,
+            text = model.summary(s.isEnglish),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -757,19 +908,22 @@ private fun SdCatalogCard(
                     text = if (status == DownloadStatus.DOWNLOADING) "$dlGb / $totGb GB · $speed" else "${if (s.isEnglish) "Paused" else "Duraklatıldı"} ($dlGb / $totGb GB)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(8.dp))
                 if (status == DownloadStatus.DOWNLOADING) {
                     OutlinedButton(onClick = onPause) {
                         Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(s.pause)
+                        Text(s.pause, maxLines = 1, softWrap = false)
                     }
                 } else {
                     Button(onClick = onDownload) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(s.resume)
+                        Text(s.resume, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -777,19 +931,43 @@ private fun SdCatalogCard(
             if (status == DownloadStatus.FAILED && !downloadState.errorTr.isNullOrBlank()) {
                 Text(downloadState.errorTr, style = MaterialTheme.typography.labelSmall, color = GeminiColors.DangerRed)
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (isInstalled) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (installedFile != null) {
                     Text(
-                        text = s.offlineReady,
+                        text = if (isNpu) {
+                            if (s.isEnglish) "✓ QNN Pack Downloaded" else "✓ QNN Paketi İndirildi"
+                        } else s.offlineReady,
                         style = MaterialTheme.typography.labelMedium,
                         color = GeminiColors.SafeGreen,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    IconButton(
+                        onClick = { onDelete(installedFile) },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = s.delete,
+                            tint = GeminiColors.DangerRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 } else {
                     Button(onClick = onDownload, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(String.format(s.bgDownloadFormat, model.sizeGbFormatted()))
+                        Text(
+                            text = String.format(s.bgDownloadFormat, model.sizeGbFormatted()),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

@@ -1039,7 +1039,9 @@ private fun SavedApiProviderCard(
                 Text(
                     text = provider.displayName,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (s.isEnglish) {
@@ -1048,7 +1050,9 @@ private fun SavedApiProviderCard(
                         "Anahtar: ${provider.maskedKey(false)} · $linkedModelsCount aktif model"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Switch(
@@ -1067,7 +1071,7 @@ private fun SavedApiProviderCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Button(
@@ -1078,7 +1082,12 @@ private fun SavedApiProviderCard(
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(s.pickModelsBtn, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = s.pickModelsBtn,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
             OutlinedButton(
                 onClick = onAddAllModels,
@@ -1092,6 +1101,7 @@ private fun SavedApiProviderCard(
                 Text(
                     text = if (s.isEnglish) "Add All" else "Tümünü Ekle",
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium
                 )
             }
@@ -1383,7 +1393,9 @@ private fun ApiModelPickerDialog(
                         } else {
                             if (s.isEnglish) "✓ All Listed Models Added" else "✓ Listelenen Tüm Modeller Ekli"
                         },
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -1421,7 +1433,9 @@ private fun ApiModelPickerDialog(
                                             if (s.isEnglish) "Recommended Free" else "Önerilen Ücretsiz"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = GeminiColors.SafeGreen
+                                        color = GeminiColors.SafeGreen,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1434,7 +1448,9 @@ private fun ApiModelPickerDialog(
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (alreadyAdded) GeminiColors.SafeGreen else MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1666,20 +1682,26 @@ private fun InstalledProfileCard(
                                 text = "☁️ API · 0 MB",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = GeminiColors.SparkleBlue,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     } else if (isLoaded) {
                         Text(
                             text = s.activeInRam,
                             style = MaterialTheme.typography.labelSmall,
-                            color = GeminiColors.SafeGreen
+                            color = GeminiColors.SafeGreen,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     } else if (!fileExists) {
                         Text(
                             text = s.missingFile,
                             style = MaterialTheme.typography.labelSmall,
-                            color = GeminiColors.DangerRed
+                            color = GeminiColors.DangerRed,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -1734,7 +1756,12 @@ private fun InstalledProfileCard(
                 ) {
                     Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(s.editNicknameBtn, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(
+                        text = s.editNicknameBtn,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(
                     onClick = onClone,
@@ -1744,14 +1771,19 @@ private fun InstalledProfileCard(
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(s.cloneNicknameBtn, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(
+                        text = s.cloneNicknameBtn,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 if (isLoaded) {
                     TextButton(
                         onClick = onUnload,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Text(s.unloadBtn, style = MaterialTheme.typography.labelMedium)
+                        Text(s.unloadBtn, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                     }
                 }
                 IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
@@ -1799,12 +1831,16 @@ private fun CatalogModelCard(
                 Text(
                     text = "${model.defaultNickname} — ${model.displayName}",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${model.quantLabel} · ${model.fileSizeGbFormatted()} · ${model.huggingFaceRepo}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

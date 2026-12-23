@@ -197,6 +197,7 @@ class MainActivity : ComponentActivity() {
                                 onGenerate = viewModel::generateDreamImage,
                                 onCancelGeneration = viewModel::cancelDreamGeneration,
                                 onDownloadSdModel = viewModel::downloadSdModel,
+                                onDeleteSdModel = viewModel::deleteSdModelFile,
                                 onPauseDownload = viewModel::pauseDownload,
                                 onImportLocalSdModel = viewModel::importLocalSdModel,
                                 onSaveToGallery = viewModel::saveDreamToGallery,
