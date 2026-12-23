@@ -1220,14 +1220,18 @@ private fun EditSwarmMemberDialog(
     var roleEmoji by remember { mutableStateOf(member.roleEmoji) }
     var roleInstruction by remember { mutableStateOf(member.roleInstruction) }
     var aiSearch by remember { mutableStateOf("") }
+    var favoritesOnly by remember { mutableStateOf(false) }
 
     val roleEmojis = listOf("👑", "📐", "💻", "🔍", "🌐", "⚖️", "🧭", "💡", "✍️", "🎬", "🐬", "⚡", "🧠", "🤖")
-    val filteredAis = remember(usableProfiles, aiSearch) {
+    val hasFavorites = remember(usableProfiles) { usableProfiles.any { it.isFavorite } }
+    val filteredAis = remember(usableProfiles, aiSearch, favoritesOnly) {
         val q = aiSearch.trim().lowercase()
-        if (q.isEmpty()) usableProfiles
-        else usableProfiles.filter {
-            it.nickname.lowercase().contains(q) || it.baseModelName.lowercase().contains(q)
-        }
+        usableProfiles
+            .filter { p ->
+                (!favoritesOnly || p.isFavorite) &&
+                    (q.isEmpty() || p.nickname.lowercase().contains(q) || p.baseModelName.lowercase().contains(q))
+            }
+            .sortedWith(compareByDescending<AiProfileEntity> { it.isFavorite }.thenByDescending { it.createdAt })
     }
 
     AlertDialog(
@@ -1278,12 +1282,32 @@ private fun EditSwarmMemberDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text(
-                    text = if (isEn) "Assigned AI Model" else "Atanan AI Modeli",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isEn) "Assigned AI Model" else "Atanan AI Modeli",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (hasFavorites) {
+                        FilterChip(
+                            selected = favoritesOnly,
+                            onClick = { favoritesOnly = !favoritesOnly },
+                            label = {
+                                Text(
+                                    text = if (isEn) "⭐ Favorites" else "⭐ Favoriler",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
+                }
                 if (usableProfiles.size > 4) {
                     OutlinedTextField(
                         value = aiSearch,
@@ -1318,7 +1342,24 @@ private fun EditSwarmMemberDialog(
                             Text(prof.emoji, fontSize = 16.sp)
                             Spacer(Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(prof.nickname, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = prof.nickname,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (prof.isFavorite) {
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = null,
+                                            tint = GeminiColors.WarnAmber,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = if (prof.isCloudApi()) "☁️ ${prof.baseModelName}" else "📱 ${prof.baseModelName}",
                                     style = MaterialTheme.typography.labelSmall,

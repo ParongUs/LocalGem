@@ -1001,6 +1001,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleProfileFavorite(profile: AiProfileEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val nextFav = !profile.isFavorite
+            profileDao.setFavorite(profile.id, nextFav)
+            val isEn = settings.value.appLanguage.resolveIsEnglish()
+            _uiState.update {
+                it.copy(
+                    bannerMessageTr = if (nextFav) {
+                        if (isEn) "⭐ ${profile.nickname} added to favorites."
+                        else "⭐ ${profile.nickname} favorilere eklendi."
+                    } else {
+                        if (isEn) "☆ ${profile.nickname} removed from favorites."
+                        else "☆ ${profile.nickname} favorilerden çıkarıldı."
+                    }
+                )
+            }
+        }
+    }
+
     fun cloneProfileWithNickname(
         source: AiProfileEntity,
         newNickname: String,

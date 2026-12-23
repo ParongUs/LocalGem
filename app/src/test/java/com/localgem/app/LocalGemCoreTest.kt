@@ -598,6 +598,38 @@ class LocalGemCoreTest {
         )
     }
 
+    @Test
+    fun aiProfileOrganizer_filtersFavoritesAndSortsFavoritesFirst() {
+        val olderFav = fakeProfile("f1", "Eski Favori", 4.0f, 2_000_000_000L, "CODE")
+            .copy(isFavorite = true, createdAt = 100L)
+        val newerNonFav = fakeProfile("n1", "Yeni Normal", 4.0f, 2_000_000_000L, "CODE")
+            .copy(isFavorite = false, createdAt = 500L)
+        val newestFav = fakeProfile("f2", "Yeni Favori", 7.0f, 4_000_000_000L, "GENERAL")
+            .copy(isFavorite = true, createdAt = 900L)
+
+        val all = listOf(newerNonFav, olderFav, newestFav)
+
+        // FAVORITES filter returns only favorited profiles sorted by newest first
+        val onlyFavs = com.localgem.app.cloud.AiProfileOrganizer.filterProfiles(
+            profiles = all,
+            query = "",
+            sourceFilter = com.localgem.app.cloud.AiSourceFilter.FAVORITES
+        )
+        assertEquals(listOf("f2", "f1"), onlyFavs.map { it.id })
+
+        // ALL filter places favorites before newer non-favorites
+        val allOrdered = com.localgem.app.cloud.AiProfileOrganizer.filterProfiles(
+            profiles = all,
+            query = "",
+            sourceFilter = com.localgem.app.cloud.AiSourceFilter.ALL
+        )
+        assertEquals(listOf("f2", "f1", "n1"), allOrdered.map { it.id })
+
+        // Within the same category group (CODE), favorite comes before newer non-favorite
+        val grouped = com.localgem.app.cloud.AiProfileOrganizer.groupByPrimaryCategory(all)
+        assertEquals(listOf("f1", "n1"), grouped[RouteCategory.CODE]?.map { it.id })
+    }
+
     private fun fakeProfile(
         id: String,
         nickname: String,

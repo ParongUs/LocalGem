@@ -56,7 +56,8 @@ data class AiProfileEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val sourceType: String = SOURCE_LOCAL,  // "LOCAL" or "CLOUD_API"
     val apiProviderId: String? = null,
-    val remoteModelId: String? = null
+    val remoteModelId: String? = null,
+    val isFavorite: Boolean = false
 ) {
     companion object {
         const val SOURCE_LOCAL = "LOCAL"

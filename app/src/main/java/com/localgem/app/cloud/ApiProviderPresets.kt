@@ -396,6 +396,7 @@ object ApiProviderPresets {
 
 enum class AiSourceFilter(val labelTr: String, val labelEn: String) {
     ALL("Tümü", "All"),
+    FAVORITES("⭐ Favoriler", "⭐ Favorites"),
     CLOUD_API("☁️ API", "☁️ API"),
     LOCAL_GGUF("📱 Yerel", "📱 Local"),
     UNCENSORED("🐬 Sansürsüz", "🐬 Uncensored");
@@ -451,6 +452,7 @@ object AiProfileOrganizer {
         return profiles.filter { p ->
             val matchesSource = when (sourceFilter) {
                 AiSourceFilter.ALL -> true
+                AiSourceFilter.FAVORITES -> p.isFavorite
                 AiSourceFilter.CLOUD_API -> p.isCloudApi()
                 AiSourceFilter.LOCAL_GGUF -> !p.isCloudApi()
                 AiSourceFilter.UNCENSORED -> isUncensoredProfile(p)
@@ -469,7 +471,10 @@ object AiProfileOrganizer {
                 p.remoteModelId.orEmpty().lowercase().contains(q) ||
                 p.quantLabel.lowercase().contains(q) ||
                 cats.any { it.labelTr.lowercase().contains(q) || it.labelEn.lowercase().contains(q) }
-        }
+        }.sortedWith(
+            compareByDescending<AiProfileEntity> { it.isFavorite }
+                .thenByDescending { it.createdAt }
+        )
     }
 
     fun groupByPrimaryCategory(profiles: List<AiProfileEntity>): LinkedHashMap<RouteCategory, List<AiProfileEntity>> {
@@ -482,7 +487,10 @@ object AiProfileOrganizer {
         categoryPriorityOrder.forEach { cat ->
             val list = buckets[cat]
             if (!list.isNullOrEmpty()) {
-                ordered[cat] = list
+                ordered[cat] = list.sortedWith(
+                    compareByDescending<AiProfileEntity> { it.isFavorite }
+                        .thenByDescending { it.createdAt }
+                )
             }
         }
         return ordered

@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectSession = viewModel::selectSession,
                                 onDeleteSession = viewModel::deleteSession,
                                 onSelectPinnedProfile = viewModel::selectPinnedProfile,
+                                onToggleFavoriteProfile = viewModel::toggleProfileFavorite,
                                 onDeleteProfile = { prof -> viewModel.deleteProfile(prof, true) },
                                 onNavigate = viewModel::navigateTo,
                                 onDismissBanner = viewModel::dismissBanner
@@ -180,6 +181,7 @@ class MainActivity : ComponentActivity() {
                                 onAddCloudModelProfile = viewModel::addCloudModelProfile,
                                 onAddAllCloudModels = viewModel::addAllCloudModelsForProvider,
                                 onUpdateProfile = viewModel::updateProfile,
+                                onToggleFavoriteProfile = viewModel::toggleProfileFavorite,
                                 onCloneProfile = viewModel::cloneProfileWithNickname,
                                 onDeleteProfile = viewModel::deleteProfile,
                                 onDeleteProfiles = viewModel::deleteProfiles,

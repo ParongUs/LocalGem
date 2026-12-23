@@ -37,14 +37,17 @@ interface ApiProviderDao {
 
 @Dao
 interface AiProfileDao {
-    @Query("SELECT * FROM ai_profiles ORDER BY createdAt DESC")
+    @Query("SELECT * FROM ai_profiles ORDER BY isFavorite DESC, createdAt DESC")
     fun observeAll(): Flow<List<AiProfileEntity>>
 
-    @Query("SELECT * FROM ai_profiles ORDER BY createdAt DESC")
+    @Query("SELECT * FROM ai_profiles ORDER BY isFavorite DESC, createdAt DESC")
     suspend fun getAll(): List<AiProfileEntity>
 
     @Query("SELECT * FROM ai_profiles WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): AiProfileEntity?
+
+    @Query("UPDATE ai_profiles SET isFavorite = :isFavorite WHERE id = :id")
+    suspend fun setFavorite(id: String, isFavorite: Boolean)
 
     @Query("SELECT COUNT(*) FROM ai_profiles WHERE localFilePath = :path AND sourceType = 'LOCAL'")
     suspend fun countByFilePath(path: String): Int
@@ -105,7 +108,7 @@ interface ChatDao {
         ChatSessionEntity::class,
         ChatMessageEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class LocalGemDatabase : RoomDatabase() {
@@ -146,6 +149,12 @@ abstract class LocalGemDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `ai_profiles` ADD COLUMN `isFavorite` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): LocalGemDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -153,7 +162,7 @@ abstract class LocalGemDatabase : RoomDatabase() {
                     LocalGemDatabase::class.java,
                     "localgem_v1.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

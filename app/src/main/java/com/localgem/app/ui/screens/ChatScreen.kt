@@ -59,6 +59,8 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -141,6 +143,7 @@ fun ChatScreen(
     onSelectSession: (String) -> Unit,
     onDeleteSession: (String) -> Unit,
     onSelectPinnedProfile: (String?) -> Unit,
+    onToggleFavoriteProfile: (AiProfileEntity) -> Unit,
     onDeleteProfile: (AiProfileEntity) -> Unit,
     onNavigate: (AppScreen, Int?) -> Unit,
     onDismissBanner: () -> Unit
@@ -415,6 +418,7 @@ fun ChatScreen(
                     onSelectPinnedProfile(id)
                     showModelSheet = false
                 },
+                onToggleFavorite = onToggleFavoriteProfile,
                 onDeleteProfile = onDeleteProfile,
                 onOpenFreeApis = {
                     showModelSheet = false
@@ -1120,6 +1124,7 @@ private fun ModelSwitcherBottomSheet(
     pinnedProfileId: String?,
     loadedModelPath: String?,
     onSelectProfile: (String?) -> Unit,
+    onToggleFavorite: (AiProfileEntity) -> Unit,
     onDeleteProfile: (AiProfileEntity) -> Unit,
     onOpenFreeApis: () -> Unit,
     onOpenModelHub: () -> Unit
@@ -1130,6 +1135,7 @@ private fun ModelSwitcherBottomSheet(
     var categoryFilter by remember { mutableStateOf<RouteCategory?>(null) }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
 
+    val favoriteProfiles = remember(profiles) { profiles.filter { it.isFavorite } }
     val filteredProfiles = remember(profiles, searchQuery, sourceFilter, categoryFilter) {
         AiProfileOrganizer.filterProfiles(
             profiles = profiles,
@@ -1210,19 +1216,28 @@ private fun ModelSwitcherBottomSheet(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
+        }
 
+        if (profiles.size >= 2) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(AiSourceFilter.entries) { src ->
+                    val labelText = if (src == AiSourceFilter.FAVORITES && favoriteProfiles.isNotEmpty()) {
+                        "${src.label(s.isEnglish)} (${favoriteProfiles.size})"
+                    } else {
+                        src.label(s.isEnglish)
+                    }
                     FilterChip(
                         selected = sourceFilter == src,
                         onClick = { sourceFilter = src },
                         label = {
                             Text(
-                                text = src.label(s.isEnglish),
-                                style = MaterialTheme.typography.labelSmall
+                                text = labelText,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     )
@@ -1235,7 +1250,9 @@ private fun ModelSwitcherBottomSheet(
                         label = {
                             Text(
                                 text = "${cat.emoji} ${cat.shortLabel(s.isEnglish)}",
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     )
@@ -1294,10 +1311,48 @@ private fun ModelSwitcherBottomSheet(
                 }
             }
 
+            // Pinned Favorites quick-access section at the very top when browsing all models
+            if (sourceFilter == AiSourceFilter.ALL && searchQuery.isBlank() && categoryFilter == null && favoriteProfiles.isNotEmpty()) {
+                item(key = "cat_header_favorites") {
+                    Text(
+                        text = if (s.isEnglish) "⭐ Favorites (${favoriteProfiles.size})" else "⭐ Favoriler (${favoriteProfiles.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = GeminiColors.WarnAmber,
+                        modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 2.dp)
+                    )
+                }
+                items(favoriteProfiles, key = { "sheet_fav_${it.id}" }) { profile ->
+                    ModelSwitcherRow(
+                        modifier = Modifier.animateItem(),
+                        profile = profile,
+                        selected = pinnedProfileId == profile.id,
+                        isLoaded = !profile.isCloudApi() && loadedModelPath == profile.localFilePath,
+                        isConfirmingDelete = confirmDeleteId == "fav_${profile.id}",
+                        onSelect = {
+                            confirmDeleteId = null
+                            onSelectProfile(profile.id)
+                        },
+                        onToggleFavorite = { onToggleFavorite(profile) },
+                        onRequestDelete = { confirmDeleteId = "fav_${profile.id}" },
+                        onCancelDelete = { confirmDeleteId = null },
+                        onConfirmDelete = {
+                            confirmDeleteId = null
+                            onDeleteProfile(profile)
+                        }
+                    )
+                }
+            }
+
             if (filteredProfiles.isEmpty() && profiles.isNotEmpty()) {
                 item(key = "no_match") {
                     Text(
-                        text = if (s.isEnglish) "No AIs match this search/filter." else "Bu arama/filtreye uyan AI bulunamadı.",
+                        text = if (sourceFilter == AiSourceFilter.FAVORITES) {
+                            if (s.isEnglish) "No favorite AIs yet. Tap ☆ on any model to favorite it."
+                            else "Henüz favori AI yok. İstediğin modelin ☆ yıldızına dokunarak favorilere ekle."
+                        } else {
+                            if (s.isEnglish) "No AIs match this search/filter." else "Bu arama/filtreye uyan AI bulunamadı."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)
@@ -1315,123 +1370,24 @@ private fun ModelSwitcherBottomSheet(
                         )
                     }
                     items(groupList, key = { it.id }) { profile ->
-                        val selected = pinnedProfileId == profile.id
-                        val isLoaded = !profile.isCloudApi() && loadedModelPath == profile.localFilePath
-                        val isConfirmingDelete = confirmDeleteId == profile.id
-                        val rowBg by animateColorAsState(
-                            targetValue = when {
-                                isConfirmingDelete -> GeminiColors.DangerRed.copy(alpha = 0.14f)
-                                selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                else -> Color.Transparent
+                        ModelSwitcherRow(
+                            modifier = Modifier.animateItem(),
+                            profile = profile,
+                            selected = pinnedProfileId == profile.id,
+                            isLoaded = !profile.isCloudApi() && loadedModelPath == profile.localFilePath,
+                            isConfirmingDelete = confirmDeleteId == profile.id,
+                            onSelect = {
+                                confirmDeleteId = null
+                                onSelectProfile(profile.id)
                             },
-                            animationSpec = tween(180),
-                            label = "sheet_row_bg"
+                            onToggleFavorite = { onToggleFavorite(profile) },
+                            onRequestDelete = { confirmDeleteId = profile.id },
+                            onCancelDelete = { confirmDeleteId = null },
+                            onConfirmDelete = {
+                                confirmDeleteId = null
+                                onDeleteProfile(profile)
+                            }
                         )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateItem()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(rowBg)
-                                .clickable {
-                                    confirmDeleteId = null
-                                    onSelectProfile(profile.id)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(text = profile.emoji, fontSize = 22.sp)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = profile.nickname,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    if (profile.isCloudApi()) {
-                                        Text(
-                                            text = "☁️ API",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = GeminiColors.SparkleBlue
-                                        )
-                                    } else if (isLoaded) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(GeminiColors.SafeGreen)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = if (profile.isCloudApi()) {
-                                        profile.baseModelName
-                                    } else {
-                                        "${profile.baseModelName} · ${String.format("%.2f GB", profile.fileSizeBytes / 1e9)}"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (isConfirmingDelete) {
-                                Surface(
-                                    onClick = {
-                                        confirmDeleteId = null
-                                        onDeleteProfile(profile)
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = GeminiColors.DangerRed
-                                ) {
-                                    Text(
-                                        text = if (s.isEnglish) "Remove?" else "Kaldır?",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(4.dp))
-                                IconButton(
-                                    onClick = { confirmDeleteId = null },
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = s.cancel,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            } else {
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { confirmDeleteId = profile.id },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = s.delete,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -1483,6 +1439,149 @@ private fun ModelSwitcherBottomSheet(
             }
         }
         Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun ModelSwitcherRow(
+    profile: AiProfileEntity,
+    selected: Boolean,
+    isLoaded: Boolean,
+    isConfirmingDelete: Boolean,
+    onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onRequestDelete: () -> Unit,
+    onCancelDelete: () -> Unit,
+    onConfirmDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s = LocalStrings.current
+    val rowBg by animateColorAsState(
+        targetValue = when {
+            isConfirmingDelete -> GeminiColors.DangerRed.copy(alpha = 0.14f)
+            selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(180),
+        label = "sheet_row_bg"
+    )
+    val starTint by animateColorAsState(
+        targetValue = if (profile.isFavorite) GeminiColors.WarnAmber else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+        animationSpec = tween(180),
+        label = "sheet_star_tint"
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(rowBg)
+            .clickable { onSelect() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = profile.emoji, fontSize = 22.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = profile.nickname,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(6.dp))
+                if (profile.isCloudApi()) {
+                    Text(
+                        text = "☁️ API",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GeminiColors.SparkleBlue,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else if (isLoaded) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(GeminiColors.SafeGreen)
+                    )
+                }
+            }
+            Text(
+                text = if (profile.isCloudApi()) {
+                    profile.baseModelName
+                } else {
+                    "${profile.baseModelName} · ${String.format("%.2f GB", profile.fileSizeBytes / 1e9)}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (isConfirmingDelete) {
+            Surface(
+                onClick = onConfirmDelete,
+                shape = RoundedCornerShape(10.dp),
+                color = GeminiColors.DangerRed
+            ) {
+                Text(
+                    text = if (s.isEnglish) "Remove?" else "Kaldır?",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            IconButton(
+                onClick = onCancelDelete,
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = s.cancel,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        } else {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = if (profile.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    contentDescription = if (s.isEnglish) "Favorite" else "Favori",
+                    tint = starTint,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            IconButton(
+                onClick = onRequestDelete,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = s.delete,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
     }
 }
 

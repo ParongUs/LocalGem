@@ -65,8 +65,10 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.ViewAgenda
-import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -144,6 +146,7 @@ fun ModelHubScreen(
     onAddCloudModelProfile: (ApiProviderEntity, String, String, String, String, Set<RouteCategory>) -> Unit,
     onAddAllCloudModels: (ApiProviderEntity, List<String>?) -> Unit,
     onUpdateProfile: (AiProfileEntity) -> Unit,
+    onToggleFavoriteProfile: (AiProfileEntity) -> Unit,
     onCloneProfile: (AiProfileEntity, String, String, String, Set<RouteCategory>) -> Unit,
     onDeleteProfile: (AiProfileEntity, Boolean) -> Unit,
     onDeleteProfiles: (List<AiProfileEntity>, Boolean) -> Unit,
@@ -158,6 +161,7 @@ fun ModelHubScreen(
 
     // Tab 0: Advanced Search, Filter, Grouping & Multi-Select Delete state
     var myAiSearch by remember { mutableStateOf("") }
+    var favoritesCollapsed by remember { mutableStateOf(false) }
     var myAiSourceFilter by remember { mutableStateOf(AiSourceFilter.ALL) }
     var myAiCategoryFilter by remember { mutableStateOf<RouteCategory?>(null) }
     var groupByCategory by remember { mutableStateOf(true) }
@@ -378,6 +382,7 @@ fun ModelHubScreen(
                                     )
 
                                     // Source filter chips with live counts
+                                    val favoriteCount = remember(installedProfiles) { installedProfiles.count { it.isFavorite } }
                                     val apiCount = remember(installedProfiles) { installedProfiles.count { it.isCloudApi() } }
                                     val localCount = installedProfiles.size - apiCount
                                     val uncensoredCount = remember(installedProfiles) {
@@ -387,6 +392,7 @@ fun ModelHubScreen(
                                         items(AiSourceFilter.entries) { src ->
                                             val count = when (src) {
                                                 AiSourceFilter.ALL -> installedProfiles.size
+                                                AiSourceFilter.FAVORITES -> favoriteCount
                                                 AiSourceFilter.CLOUD_API -> apiCount
                                                 AiSourceFilter.LOCAL_GGUF -> localCount
                                                 AiSourceFilter.UNCENSORED -> uncensoredCount
@@ -440,7 +446,7 @@ fun ModelHubScreen(
                                             onClick = { groupByCategory = !groupByCategory },
                                             leadingIcon = {
                                                 Icon(
-                                                    imageVector = if (groupByCategory) Icons.Rounded.ViewAgenda else Icons.Rounded.ViewList,
+                                                    imageVector = if (groupByCategory) Icons.Rounded.ViewAgenda else Icons.AutoMirrored.Rounded.ViewList,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(16.dp)
                                                 )
@@ -567,6 +573,76 @@ fun ModelHubScreen(
                                     }
                                 }
                             } else if (groupByCategory) {
+                                val favoriteList = filteredMyProfiles.filter { it.isFavorite }
+                                if (myAiSourceFilter == AiSourceFilter.ALL && myAiSearch.isBlank() && myAiCategoryFilter == null && favoriteList.isNotEmpty()) {
+                                    item(key = "cat_header_favorites") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .animateItem()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(GeminiColors.WarnAmber.copy(alpha = 0.14f))
+                                                .border(1.dp, GeminiColors.WarnAmber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                                .clickable { favoritesCollapsed = !favoritesCollapsed }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Star,
+                                                contentDescription = null,
+                                                tint = GeminiColors.WarnAmber,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = if (s.isEnglish) "Favorite Models" else "Favori Modeller",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "${favoriteList.size}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = GeminiColors.WarnAmber,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Icon(
+                                                imageVector = if (favoritesCollapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    if (!favoritesCollapsed) {
+                                        items(favoriteList, key = { "hub_fav_${it.id}" }) { profile ->
+                                            val isLoaded = !profile.isCloudApi() && loadedModelPath == profile.localFilePath
+                                            val fileExists = profile.isCloudApi() || File(profile.localFilePath).exists()
+                                            InstalledProfileCard(
+                                                modifier = Modifier.animateItem(),
+                                                profile = profile,
+                                                isLoaded = isLoaded,
+                                                fileExists = fileExists,
+                                                selectionMode = selectionMode,
+                                                isSelected = profile.id in selectedProfileIds,
+                                                onToggleSelect = {
+                                                    selectedProfileIds = if (profile.id in selectedProfileIds) {
+                                                        selectedProfileIds - profile.id
+                                                    } else {
+                                                        selectedProfileIds + profile.id
+                                                    }
+                                                },
+                                                onToggleFavorite = { onToggleFavoriteProfile(profile) },
+                                                onEdit = { editingProfile = profile },
+                                                onClone = { cloningProfile = profile },
+                                                onUnload = onUnloadModel,
+                                                onDelete = { pendingDeleteProfiles = listOf(profile) }
+                                            )
+                                        }
+                                    }
+                                }
                                 groupedMyProfiles.forEach { (category, groupList) ->
                                     val isCollapsed = category in collapsedCategories
                                     item(key = "cat_header_${category.name}") {
@@ -625,6 +701,7 @@ fun ModelHubScreen(
                                                         selectedProfileIds + profile.id
                                                     }
                                                 },
+                                                onToggleFavorite = { onToggleFavoriteProfile(profile) },
                                                 onEdit = { editingProfile = profile },
                                                 onClone = { cloningProfile = profile },
                                                 onUnload = onUnloadModel,
@@ -651,6 +728,7 @@ fun ModelHubScreen(
                                                 selectedProfileIds + profile.id
                                             }
                                         },
+                                        onToggleFavorite = { onToggleFavoriteProfile(profile) },
                                         onEdit = { editingProfile = profile },
                                         onClone = { cloningProfile = profile },
                                         onUnload = onUnloadModel,
@@ -1612,6 +1690,7 @@ private fun InstalledProfileCard(
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
     onToggleSelect: () -> Unit = {},
+    onToggleFavorite: () -> Unit,
     onEdit: () -> Unit,
     onClone: () -> Unit,
     onUnload: () -> Unit,
@@ -1623,6 +1702,7 @@ private fun InstalledProfileCard(
     val targetBorderColor = when {
         selectionMode && isSelected -> GeminiColors.DangerRed
         isLoaded -> GeminiColors.SafeGreen.copy(alpha = 0.75f)
+        profile.isFavorite -> GeminiColors.WarnAmber.copy(alpha = 0.7f)
         AiProfileOrganizer.isUncensoredProfile(profile) -> GeminiColors.SparklePurple.copy(alpha = 0.6f)
         isCloud -> GeminiColors.SparkleBlue.copy(alpha = 0.55f)
         else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
@@ -1631,6 +1711,11 @@ private fun InstalledProfileCard(
         targetValue = targetBorderColor,
         animationSpec = tween(220),
         label = "card_border"
+    )
+    val starTint by animateColorAsState(
+        targetValue = if (profile.isFavorite) GeminiColors.WarnAmber else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+        animationSpec = tween(200),
+        label = "card_star_tint"
     )
     Column(
         modifier = modifier
@@ -1716,6 +1801,19 @@ private fun InstalledProfileCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (!selectionMode) {
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = if (profile.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = if (s.isEnglish) "Toggle favorite" else "Favori ekle/çıkar",
+                        tint = starTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
 
